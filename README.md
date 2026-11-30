@@ -499,8 +499,12 @@ queried read-only with a 20-second bound; an answer the doctor cannot parse is
 indeterminate, never ready. A handler counts only when its event, matcher and
 command are the ones `install.sh` writes, so a different handler on the same
 event, or an edited `.codex/hooks.json`, never reads as ready; the project's own
-handlers beside them are not judged. coding-agent-control never approves, enables or
-bypasses host hooks. Only a real session shows that a hook ran.
+handlers beside them are not judged. Ready covers activation only: it does not
+compare timeouts with the host (the Stop envelope under "Completion timing" is
+read from the installed file), check what the scripts contain (Git and the
+authority receipts cover that), or show that a hook ran. coding-agent-control
+never approves, enables or bypasses host hooks. Only a real session shows that
+a hook ran.
 
 Codex installs both `Stop` and `SubagentStop` through the same completion/state
 wrapper. Child termination retains its `SubagentStop` payload and retry flag;
@@ -1293,10 +1297,11 @@ declared checkout conversions (eol, filters) count as equivalent. Untracked
 files that the state policy treats as relevant, and untracked `agent-md.toml`
 or `.project-control.toml`, also diverge; other untracked files are reported
 as `PRECOMMIT_SNAPSHOT_UNTRACKED`. The five working-state files in `memory/`
-are local by contract and never diverge. On divergence the gate refuses with
+are local by contract and never diverge, and a worktree Git cannot inspect is
+divergent, never equivalent. On divergence the gate refuses with
 `PRECOMMIT_SNAPSHOT_DIVERGENT` and runs no check; after the checks it rereads
-HEAD, the staged tree and the tracked worktree and refuses with
-`PRECOMMIT_SNAPSHOT_CHANGED` if any changed. It never stashes, stages or
+HEAD, the staged tree, the tracked worktree and the untracked files under the
+same rules, and refuses with `PRECOMMIT_SNAPSHOT_CHANGED` if any changed. It never stashes, stages or
 rewrites files. Partial staging that differs from the worktree is therefore
 refused rather than verified. Limits: two equal readings bound the observed
 instants only (a change reverted during the checks, or after the hook returns,

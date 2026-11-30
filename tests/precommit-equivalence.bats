@@ -13,10 +13,11 @@ setup() {
   RUNS="$BATS_TEST_TMPDIR/runs"
   MUTATE="$BATS_TEST_TMPDIR/mutate"
   RESTAGE="$BATS_TEST_TMPDIR/restage"
+  CREATE="$BATS_TEST_TMPDIR/create"
   : > "$RUNS"
   cat > agent-md.toml <<TOML
 [verify]
-test = 'printf x >> "$RUNS"; if [ -f "$MUTATE" ]; then echo changed >> README.md; fi; if [ -f "$RESTAGE" ]; then echo s > src/restaged.sh; git add src/restaged.sh; fi; grep -qx VALID README.md'
+test = 'printf x >> "$RUNS"; if [ -f "$MUTATE" ]; then echo changed >> README.md; fi; if [ -f "$RESTAGE" ]; then echo s > src/restaged.sh; git add src/restaged.sh; fi; if [ -f "$CREATE" ]; then cat "$CREATE" | while read -r f; do echo c > "\$f"; done; fi; grep -qx VALID README.md'
 
 [verify.policy]
 required = ["test"]
@@ -253,6 +254,46 @@ refused_for() {
   before=$(git rev-parse HEAD)
   commit
   refused_for PRECOMMIT_SNAPSHOT_CHANGED
+  [ "$(git rev-parse HEAD)" = "$before" ]
+}
+
+@test "a relevant untracked file created during the checks is refused before the decision" {
+  echo 'echo b' > src/a.sh
+  bump_progress
+  git add src/a.sh
+  echo src/created.sh > "$CREATE"
+  before=$(git rev-parse HEAD)
+  commit
+  refused_for PRECOMMIT_SNAPSHOT_CHANGED
+  [[ "$output" == *src/created.sh* ]]
+  [ "$(git rev-parse HEAD)" = "$before" ]
+  [ -f src/created.sh ]
+}
+
+@test "files created during the checks outside the declared sources keep their exceptions" {
+  echo 'echo b' > src/a.sh
+  bump_progress
+  git add src/a.sh
+  printf '%s\n' notes.txt memory/plan.md > "$CREATE"
+  commit
+  [ "$status" -eq 0 ] || { printf '%s\n' "$output" >&2; return 1; }
+  [[ "$output" != *PRECOMMIT_SNAPSHOT_CHANGED* ]]
+}
+
+@test "untracked files that Git cannot list are never read as no divergence" {
+  real_git=$(command -v git)
+  mkdir -p "$BATS_TEST_TMPDIR/bin"
+  # Git puts its exec-path first on a hook's PATH, so the failing git goes there.
+  printf '#!/bin/bash\ncase " $* " in *" ls-files "*"--others "*) exit 128 ;; esac\nGIT_EXEC_PATH=%q exec %q "$@"\n' \
+    "$(git --exec-path)" "$real_git" > "$BATS_TEST_TMPDIR/bin/git"
+  chmod +x "$BATS_TEST_TMPDIR/bin/git"
+  echo 'echo b' > src/a.sh
+  bump_progress
+  git add src/a.sh
+  before=$(git rev-parse HEAD)
+  run env GIT_EXEC_PATH="$BATS_TEST_TMPDIR/bin" git commit -m change
+  refused_for PRECOMMIT_SNAPSHOT_DIVERGENT
+  [ "$(runs)" -eq 0 ]
   [ "$(git rev-parse HEAD)" = "$before" ]
 }
 

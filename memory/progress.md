@@ -21,12 +21,12 @@ Risk: high
 
 ## Next
 
-- Real Codex sessions on the owner-approved fixture passed at e35deec: A (Stop ran verification once), B (blocked handoff, Stop ran, 0 verifications, one turn), C (PreToolUse FATAL SAFETY_TARGET_INDETERMINATE, data intact).
-- Readiness corrections in one commit: doctor matches the CAC handlers by event, matcher and command; handoff currency scans every relevant change and the README states its ceiling. Then CI, exact-SHA attestation, verify.sh and the A/B/C rerun on the new SHA.
+- Owner review of PR #5 at 8a64180 approved CAC-001/003/004, A′ and v1.1.0-rc1; one pre-merge finding: pre-commit did not recheck relevant untracked files after the checks and read a failed untracked listing as no divergence. Both proven RED and fixed in one commit; README notes the CAC-004 READY scope (no timeout, script content or execution).
+- Then CI, exact-SHA attestation and verify.sh on the new SHA, PR #5 title and body for v1.1.0, and the final flags.
 
 ## Blockers
 
-None
+- The owner reviews the readiness report and decides on PR #5; merge, tags, releases, consumer updates and e-ARI resumption are outside the agent's authority.
 
 ## Recently Completed
 

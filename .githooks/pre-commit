@@ -85,7 +85,9 @@ snapshot_tracked_divergence() {
 # snapshot_untracked_divergence — relevant or policy untracked files diverge;
 # the rest is printed with a "~" prefix to be reported without refusing.
 snapshot_untracked_divergence() {
-  local file relevance_known=0
+  local file listing relevance_known=0
+  listing=$(git ls-files --others --exclude-standard 2>/dev/null) \
+    || { printf '%s\t%s\n' "(worktree)" "Git cannot list untracked files"; return 0; }
   if [ "$SHARED_STATE_AVAILABLE" -eq 1 ] && load_effective_state_globs staged >/dev/null 2>&1; then
     relevance_known=1
   fi
@@ -102,7 +104,7 @@ snapshot_untracked_divergence() {
           printf '~%s\n' "$file"
         fi ;;
     esac
-  done < <(git ls-files --others --exclude-standard 2>/dev/null)
+  done <<<"$listing"
 }
 
 snapshot_report() {
@@ -186,7 +188,7 @@ fi
 # hook returns belongs to Git, and CI on the exact SHA covers the object.
 SNAPSHOT_AFTER_HEAD=$(git rev-parse -q --verify HEAD 2>/dev/null || printf none)
 SNAPSHOT_AFTER_TREE=$(git write-tree 2>/dev/null || true)
-SNAPSHOT_AFTER_DIVERGENCE=$(snapshot_tracked_divergence)
+SNAPSHOT_AFTER_DIVERGENCE=$( { snapshot_tracked_divergence; snapshot_untracked_divergence | grep -v '^~'; } | grep -v '^$' || true)
 if [ "$SNAPSHOT_AFTER_HEAD" != "$SNAPSHOT_HEAD" ] || [ "$SNAPSHOT_AFTER_TREE" != "$SNAPSHOT_TREE" ] \
   || [ -n "$SNAPSHOT_AFTER_DIVERGENCE" ]; then
   err "$(policy_message error PRECOMMIT_SNAPSHOT_CHANGED \
