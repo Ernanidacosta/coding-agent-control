@@ -106,6 +106,23 @@ codex_hooks_listing() {
   printf '%s\n' "$result"
 }
 
+# Codex may load project hooks from the Git main checkout of a linked worktree.
+# Resolve that one alternate origin through Git, never through path ancestry.
+codex_main_hooks_source() {
+  local git_dir common main
+  git_dir=$(git rev-parse --absolute-git-dir 2>/dev/null) || return
+  common=$(git rev-parse --path-format=absolute --git-common-dir 2>/dev/null) || return
+  [ "$git_dir" != "$common" ] || return 0
+  IFS= read -r -d '' main < <(git worktree list --porcelain -z 2>/dev/null) || return
+  [[ "$main" == 'worktree '* ]] || return
+  main=$(cd "${main#worktree }" 2>/dev/null && pwd -P) || return
+  [ "$(git -C "$main" rev-parse --show-toplevel 2>/dev/null)" = "$main" ] || return
+  [ "$(git -C "$main" rev-parse --absolute-git-dir 2>/dev/null)" = "$common" ] || return
+  [ ! -L "$main/.codex" ] && [ ! -L "$main/.codex/hooks.json" ] \
+    && [ -f "$main/.codex/hooks.json" ] || return
+  printf '%s\n' "$main/.codex/hooks.json"
+}
+
 if [ -f .claude/settings.json ] || [ -f .codex/hooks.json ]; then
   printf 'Host hook activation:\n'
   HOST_ROOT=$(git rev-parse --show-toplevel 2>/dev/null || pwd)
@@ -150,25 +167,32 @@ if [ -f .codex/hooks.json ]; then
     info "[INFO HOST_HOOKS_UNVERIFIED] Codex: the CLI is not on PATH, so whether Codex discovered, approved and enabled these hooks is unknown. Recovery: in Codex, open /hooks for this project and review them."
   elif ! CODEX_ANSWER=$(codex_hooks_listing "$HOST_ROOT") \
     || ! CODEX_STATE=$(printf '%s' "$CODEX_ANSWER" | jq -ce \
-      --arg src "$HOST_ROOT/.codex/hooks.json" --argjson cac "$CODEX_CAC_HANDLERS" '
-      (.result.data | if type == "array" then . else error("no data") end) as $data |
-      [$data[] | .hooks[]? | select(.sourcePath == $src)] as $listed |
-      [$cac[] as $h | {event: $h.event, found: [$listed[] |
-        select(.eventName == $h.event and .command == $h.command
-          and ((.matcher // "") | if . == "" then null else . end) == $h.matcher)]}] as $matched |
-      [$matched[].found[]] as $mine |
-      {missing: [$matched[] | select(.found | length == 0) | .event],
+      --arg root "$HOST_ROOT" --arg main "$(codex_main_hooks_source)" --argjson cac "$CODEX_CAC_HANDLERS" '
+      def matches($h):
+        .eventName == $h.event and .command == $h.command
+        and ((.matcher // "") | if . == "" then null else . end) == $h.matcher;
+      (.result.data | if type == "array" then . else error("no listing") end) |
+      [.[] | select(.cwd == $root)] |
+      (if length == 1 and (.[0].hooks | type == "array") then .[0] else error("no unique listing for cwd") end) as $data |
+      [$data.hooks[] | select(.source == "project" or .source == null) | . as $hook |
+        select(any($cac[]; . as $h | $hook | matches($h)))] as $mine |
+      if ([$mine[].sourcePath] | unique | length) > 1 or any($mine[];
+        .source != "project" or
+        (.sourcePath != ($root + "/.codex/hooks.json") and ($main == "" or .sourcePath != $main)))
+      then error("unconfirmed project hook origin") else
+      {missing: [$cac[] as $h | select(any($mine[]; matches($h)) | not) | $h.event],
        pending: [$mine[] | select(.trustStatus == "untrusted" or .trustStatus == "modified") | "\(.eventName) (\(.trustStatus))"],
        disabled: [$mine[] | select(.enabled != true) | .eventName],
        unknown: [$mine[] | select((.trustStatus | IN("trusted", "managed", "untrusted", "modified")) | not) | .eventName],
-       notes: [$data[] | (.warnings[]?, .errors[]?) | tostring]}' 2>/dev/null); then
-    warn "[WARNING HOST_HOOKS_INDETERMINATE] Codex: the host's hook listing (experimental app-server hooks/list) could not be read, so activation is unknown. Recovery: in Codex, open /hooks for this project and review them."
+       notes: [($data.warnings[]?, $data.errors[]?) | tostring]}
+      end' 2>/dev/null); then
+    warn "[WARNING HOST_HOOKS_INDETERMINATE] Codex: the host listing could not be read or its project hook origin could not be established. Recovery: review the project handlers in /hooks."
   else
     CODEX_LIST() { printf '%s' "$CODEX_STATE" | jq -r --arg k "$1" '.[$k] | join(", ")'; }
     CODEX_READY=1
     if [ -n "$(CODEX_LIST missing)" ]; then
       CODEX_READY=0
-      warn "[WARNING HOST_HOOKS_NOT_DISCOVERED] Codex does not list these coding-agent-control hooks for this project, so they never run: $(CODEX_LIST missing). Codex loads project hooks only from a trusted project, and only the handlers .codex/hooks.json defines. Recovery: if .codex/hooks.json lost or changed these handlers, rerun install.sh; otherwise open codex in this project, trust it, then review the hooks with /hooks."
+      warn "[WARNING HOST_HOOKS_NOT_DISCOVERED] Codex does not list these expected coding-agent-control project hooks: $(CODEX_LIST missing). Codex loads project hooks only from a trusted project, and only the handlers .codex/hooks.json defines. Recovery: if .codex/hooks.json lost or changed these handlers, rerun install.sh; otherwise open codex in this project, trust it, then review the hooks with /hooks."
     fi
     if [ -n "$(CODEX_LIST pending)" ]; then
       CODEX_READY=0
