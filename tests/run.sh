@@ -12,6 +12,11 @@ set -u
 ROOT=$(cd "$(dirname "$0")/.." && pwd) || exit 1
 cd "$ROOT" || exit 1
 
+# The verification caller can be a Git hook with a different index and gitdir.
+# shellcheck source=tests/helpers.bash
+. "$ROOT/tests/helpers.bash" || exit 1
+clear_fixture_git_environment || exit 1
+
 # A host Stop wrapper exports its identity for the shared handler, and the
 # verification that runs this suite inherits it. Tests set their own host.
 unset CODING_AGENT_CONTROL_HOST

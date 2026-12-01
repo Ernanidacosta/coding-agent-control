@@ -5,6 +5,9 @@
 set -eu
 
 ROOT=$(cd "$(dirname "$0")/.." && pwd)
+# shellcheck source=tests/helpers.bash
+. "$ROOT/tests/helpers.bash"
+clear_fixture_git_environment
 SMOKE_REPO=$(mktemp -d "${TMPDIR:-/tmp}/coding-agent-control-smoke.XXXXXX")
 
 cleanup() {

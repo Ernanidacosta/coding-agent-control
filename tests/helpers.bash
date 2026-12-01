@@ -1,6 +1,6 @@
 # tests/helpers.bash — shared setup for bats suites.
 
-setup_repo() {
+clear_fixture_git_environment() {
   local git_local_vars git_local_var
   git_local_vars=$(git rev-parse --local-env-vars) || return 1
   while IFS= read -r git_local_var; do
@@ -10,6 +10,10 @@ setup_repo() {
   for git_local_var in "${!GIT_AUTHOR_@}" "${!GIT_COMMITTER_@}"; do
     unset "$git_local_var" || return 1
   done
+}
+
+setup_repo() {
+  clear_fixture_git_environment || return 1
 
   # Creates a scratch git repo in a temp dir, copies .claude/ from the
   # parent repo, cds into it. Stores the path in $REPO_DIR.
