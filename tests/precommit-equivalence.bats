@@ -270,6 +270,42 @@ refused_for() {
   [ -f src/created.sh ]
 }
 
+@test "untracked paths are classified before Git display quoting" {
+  git config core.quotePath true
+  accented=src/validação.sh
+  multiline=$'src/line\nbreak.sh'
+  printf -v accented_display '%q' "$accented"
+  printf -v multiline_display '%q' "$multiline"
+  touch "$accented" "$multiline"
+  echo 'echo b' > src/a.sh
+  bump_progress
+  git add src/a.sh
+  before=$(git rev-parse HEAD)
+  commit
+  refused_for PRECOMMIT_SNAPSHOT_DIVERGENT
+  [[ "$output" == *"$accented_display: untracked operationally relevant file"* ]]
+  [[ "$output" == *"$multiline_display: untracked operationally relevant file"* ]]
+  [ "$(runs)" -eq 0 ]
+  [ "$(git rev-parse HEAD)" = "$before" ]
+}
+
+@test "a path quoted by Git that appears during the checks is refused" {
+  git config core.quotePath true
+  created=src/validação.sh
+  printf -v created_display '%q' "$created"
+  echo 'echo b' > src/a.sh
+  bump_progress
+  git add src/a.sh
+  printf '%s\n' "$created" > "$CREATE"
+  before=$(git rev-parse HEAD)
+  commit
+  refused_for PRECOMMIT_SNAPSHOT_CHANGED
+  [[ "$output" == *"$created_display: untracked operationally relevant file"* ]]
+  [ "$(runs)" -eq 1 ]
+  [ "$(git rev-parse HEAD)" = "$before" ]
+  [ -f "$created" ]
+}
+
 @test "files created during the checks outside the declared sources keep their exceptions" {
   echo 'echo b' > src/a.sh
   bump_progress

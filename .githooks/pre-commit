@@ -85,26 +85,28 @@ snapshot_tracked_divergence() {
 # snapshot_untracked_divergence — relevant or policy untracked files diverge;
 # the rest is printed with a "~" prefix to be reported without refusing.
 snapshot_untracked_divergence() {
-  local file listing relevance_known=0
-  listing=$(git ls-files --others --exclude-standard 2>/dev/null) \
-    || { printf '%s\t%s\n' "(worktree)" "Git cannot list untracked files"; return 0; }
+  local file display relevance_known=0
   if [ "$SHARED_STATE_AVAILABLE" -eq 1 ] && load_effective_state_globs staged >/dev/null 2>&1; then
     relevance_known=1
   fi
-  while IFS= read -r file; do
-    [ -n "$file" ] || continue
+  git ls-files -z --others --exclude-standard 2>/dev/null | while IFS= read -r -d '' file; do
     snapshot_is_local_state "$file" && continue
+    # Quote only the diagnostic path so it occupies exactly one record.
+    printf -v display '%q' "$file"
     case "$file" in
       agent-md.toml|.project-control.toml)
-        printf '%s\t%s\n' "$file" "untracked policy or control file" ;;
+        printf '%s\t%s\n' "$display" "untracked policy or control file" ;;
       *)
         if [ "$relevance_known" -eq 0 ] || path_is_effectively_relevant "$file"; then
-          printf '%s\t%s\n' "$file" "untracked operationally relevant file"
+          printf '%s\t%s\n' "$display" "untracked operationally relevant file"
         else
-          printf '~%s\n' "$file"
+          printf '~%s\n' "$display"
         fi ;;
     esac
-  done <<<"$listing"
+  done
+  if [ "${PIPESTATUS[0]}" -ne 0 ]; then
+    printf '%s\t%s\n' "(worktree)" "Git cannot list untracked files"
+  fi
 }
 
 snapshot_report() {
