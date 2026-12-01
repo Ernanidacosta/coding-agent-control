@@ -56,7 +56,7 @@ teardown() {
     "$size" "$(getconf ARG_MAX)" "$(getconf PAGESIZE)" >&3
   [ "$size" -gt 131072 ]
   # Exercise the old exec boundary, not merely a size estimate.
-  run bash -c 'jq -nc --argjson source "$(cat "$FIXTURE/source.json")" "$1"' _ '{source:$source}'
+  run env LC_ALL=C bash -c 'jq -nc --argjson source "$(cat "$FIXTURE/source.json")" "$1"' _ '{source:$source}'
   [ "$status" -ne 0 ]
   [[ "$output" == *"Argument list too long"* ]]
 

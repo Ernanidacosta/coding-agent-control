@@ -333,6 +333,41 @@ refused_for() {
   [ "$(git rev-parse HEAD)" = "$before" ]
 }
 
+fail_unmerged_listing() {
+  local after_check="$1" real_git
+  real_git=$(command -v git)
+  mkdir -p "$BATS_TEST_TMPDIR/bin"
+  # Git puts its exec-path first on the hook's PATH.
+  printf '#!/bin/bash\nafter_check=%q\nif [[ "$*" == "ls-files -u" && ( -z "$after_check" || -s "$after_check" ) ]]; then\n  exit 128\nfi\nGIT_EXEC_PATH=%q exec %q "$@"\n' \
+    "$after_check" "$(git --exec-path)" "$real_git" > "$BATS_TEST_TMPDIR/bin/git"
+  chmod +x "$BATS_TEST_TMPDIR/bin/git"
+  run env GIT_EXEC_PATH="$BATS_TEST_TMPDIR/bin" git commit -m change
+}
+
+@test "an unreadable unmerged listing is refused before any check runs" {
+  echo 'echo b' > src/a.sh
+  bump_progress
+  git add src/a.sh
+  before=$(snapshot)
+  fail_unmerged_listing ""
+  refused_for PRECOMMIT_SNAPSHOT_DIVERGENT
+  [[ "$output" == *"(index): Git cannot list unmerged entries"* ]]
+  [ "$(runs)" -eq 0 ]
+  [ "$(snapshot)" = "$before" ]
+}
+
+@test "an unreadable unmerged listing after checks is refused before the decision" {
+  echo 'echo b' > src/a.sh
+  bump_progress
+  git add src/a.sh
+  before=$(snapshot)
+  fail_unmerged_listing "$RUNS"
+  refused_for PRECOMMIT_SNAPSHOT_CHANGED
+  [[ "$output" == *"(index): Git cannot list unmerged entries"* ]]
+  [ "$(runs)" -eq 1 ]
+  [ "$(snapshot)" = "$before" ]
+}
+
 @test "the first commit of a repository is checked the same way" {
   fresh="$BATS_TEST_TMPDIR/fresh"
   mkdir -p "$fresh"

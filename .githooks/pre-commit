@@ -69,7 +69,9 @@ snapshot_is_local_state() {
 # snapshot_tracked_divergence — "<path>\t<reason>" for tracked divergence.
 snapshot_tracked_divergence() {
   local out
-  if [ -n "$(git ls-files -u 2>/dev/null)" ]; then
+  if ! out=$(git ls-files -u 2>/dev/null); then
+    printf '%s\t%s\n' "(index)" "Git cannot list unmerged entries"
+  elif [ -n "$out" ]; then
     printf '%s\t%s\n' "(index)" "unmerged entries"
   fi
   out=$(git diff --name-status --no-renames --no-ext-diff --ignore-submodules=none -- 2>/dev/null) \
