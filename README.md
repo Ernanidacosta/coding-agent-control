@@ -490,16 +490,18 @@ lets it read, under "Host hook activation":
 | Codex does not list a handler (project not trusted, hooks not loaded, handler changed or removed) | `HOST_HOOKS_NOT_DISCOVERED` |
 | Codex lists a hook as `untrusted` or `modified` | `HOST_HOOKS_PENDING_APPROVAL` |
 | Codex lists a hook as disabled, or a Claude setting turns hooks off | `HOST_HOOKS_DISABLED` |
-| The Codex listing cannot be read | `HOST_HOOKS_INDETERMINATE` |
+| The Codex listing or project hook origin cannot be established | `HOST_HOOKS_INDETERMINATE` |
 | No Codex CLI, or Claude Code (no non-interactive hook listing) | `HOST_HOOKS_UNVERIFIED` |
 
 These are diagnostics: they warn and leave the doctor's exit status alone.
 The Codex answer comes from the experimental app-server `hooks/list` method,
-queried read-only with a 20-second bound; an answer the doctor cannot parse is
-indeterminate, never ready. A handler counts only when its event, matcher and
-command are the ones `install.sh` writes, so a different handler on the same
-event, or an edited `.codex/hooks.json`, never reads as ready; the project's own
-handlers beside them are not judged. Ready covers activation only: it does not
+queried read-only with a 20-second bound. The answer must identify the requested
+checkout and one legitimate project hook source. For a linked Git worktree,
+Codex can report declarations from the main checkout. The doctor verifies the
+Git relationship before accepting that origin and still checks the host's
+event, matcher, command, trust and enabled state. A different handler on the
+same event cannot satisfy the match. The project's own handlers beside them
+are not judged. Ready covers activation only: it does not
 compare timeouts with the host (the Stop envelope under "Completion timing" is
 read from the installed file), check what the scripts contain (Git and the
 authority receipts cover that), or show that a hook ran. coding-agent-control
