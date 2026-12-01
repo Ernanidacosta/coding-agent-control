@@ -173,7 +173,7 @@ if [ -f .codex/hooks.json ]; then
         and ((.matcher // "") | if . == "" then null else . end) == $h.matcher;
       (.result.data | if type == "array" then . else error("no listing") end) |
       [.[] | select(.cwd == $root)] |
-      if length == 1 and (.[0].hooks | type == "array") then .[0] else error("no unique listing for cwd") end as $data |
+      (if length == 1 and (.[0].hooks | type == "array") then .[0] else error("no unique listing for cwd") end) as $data |
       [$data.hooks[] | select(.source == "project" or .source == null) | . as $hook |
         select(any($cac[]; . as $h | $hook | matches($h)))] as $mine |
       if ([$mine[].sourcePath] | unique | length) > 1 or any($mine[];
