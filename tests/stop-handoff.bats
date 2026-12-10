@@ -50,6 +50,58 @@ hands_off() {
       contains("[INFO STOP_HANDOFF_BLOCKED]") and contains("not a completion claim"))' >/dev/null <<<"$1"
 }
 
+@test "Stop and correlated child block on invalid state before receipts, issuer or checks" {
+  export CLAUDE_PROJECT_DIR="$REPO_DIR"
+  cat >> .claude/hooks/_lib.sh <<'EOF'
+completion_receipt_capability_available() { return 0; }
+completion_receipt_decision_json() {
+  echo validator >> .git/receipt-calls
+  printf '{"status":"no_evidence"}\n'
+}
+completion_authority_evaluate_json() {
+  echo issuer >> .git/receipt-calls
+  return 1
+}
+EOF
+  git add .claude/hooks/_lib.sh
+  git commit -q -m 'Isolate receipt spies in the fixture'
+  jq -cn '{hook_event_name:"SubagentStart",session_id:"s",agent_id:"a"}' |
+    bash .claude/hooks/subagent-lifecycle.sh
+
+  echo 'echo changed' > source.sh
+  for code in STATE_PROGRESS_STALE STATE_PROGRESS_INVALID STATE_GOTCHA_RULE_MISSING; do
+    case "$code" in
+      STATE_PROGRESS_INVALID) write_progress invalid "Malformed progress" ;;
+      STATE_GOTCHA_RULE_MISSING)
+        write_progress active "Update the source"
+        printf '# Active Gotchas\n\n## Incomplete gotcha\n' > memory/gotchas.md
+        ;;
+    esac
+    for retry in false true; do
+      for host in claude codex; do
+        out=$("${host}_stop" "$retry")
+        blocks_with "$out" "$code" || { printf '%s: %s\n' "$host" "$out"; return 1; }
+      done
+      out=$(jq -cn --argjson retry "$retry" '{hook_event_name:"SubagentStop",session_id:"s",
+        agent_id:"a",stop_hook_active:$retry}' | bash .claude/hooks/subagent-lifecycle.sh)
+      blocks_with "$out" "$code" || { printf 'child: %s\n' "$out"; return 1; }
+    done
+  done
+  [ ! -e .git/receipt-calls ]
+  [ "$(runs)" -eq 0 ]
+}
+
+@test "Stop rechecks malformed gotchas created by a successful check" {
+  printf '[verify]\nlint = "printf invalid > memory/gotchas.md"\n' > agent-md.toml
+  git add agent-md.toml
+  git commit -q -m 'Use a check that changes progress'
+  for host in claude codex; do
+    printf '# Active Gotchas\n' > memory/gotchas.md
+    out=$("${host}_stop" false)
+    blocks_with "$out" STATE_GOTCHA_INVALID || { printf '%s: %s\n' "$host" "$out"; return 1; }
+  done
+}
+
 @test "a complete blocked checkpoint hands control to the human on both hosts without verification" {
   checkpoint
   for host in claude codex; do
