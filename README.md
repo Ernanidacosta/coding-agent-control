@@ -1286,7 +1286,8 @@ separate control requirements.
 `verifying` means implementation is ready while applicable checks are still
 pending or being evaluated. Status: done is a completion claim, not proof of completion.
 A done claim is accepted only after all applicable state integrity, required verification, Risk, attestation, and approval requirements pass.
-Stop/pre-commit/`verify.sh` execute the current required contract freshly.
+Pre-commit and `verify.sh` execute the required verification contract.
+Stop can use an applicable authenticated receipt for ordinary verification.
 coding-agent-control does not persist agent-authored `pass` lines in `progress.md`, which
 would duplicate CI and could not prove that a command actually ran.
 
@@ -1301,9 +1302,12 @@ or `.project-control.toml`, also diverge; other untracked files are reported
 as `PRECOMMIT_SNAPSHOT_UNTRACKED`. The five working-state files in `memory/`
 are local by contract and never diverge, and a worktree Git cannot inspect is
 divergent, never equivalent. On divergence the gate refuses with
-`PRECOMMIT_SNAPSHOT_DIVERGENT` and runs no check; after the checks it rereads
+`PRECOMMIT_SNAPSHOT_DIVERGENT` and runs no check. Pre-commit rejects blocking
+operational-state failures before verification. After the checks it rereads
 HEAD, the staged tree, the tracked worktree and the untracked files under the
-same rules, and refuses with `PRECOMMIT_SNAPSHOT_CHANGED` if any changed. It never stashes, stages or
+same rules, and refuses with `PRECOMMIT_SNAPSHOT_CHANGED` if any changed. It
+also rechecks operational state. Stop checks operational state before receipt
+lookup or verification and again before allowing completion. Pre-commit never stashes, stages or
 rewrites files. Partial staging that differs from the worktree is therefore
 refused rather than verified. Limits: two equal readings bound the observed
 instants only (a change reverted during the checks, or after the hook returns,
@@ -1420,6 +1424,10 @@ snapshots, and visual artifacts. Observe it, make the smallest change,
 repeat the same evidence, then run regression checks. TDD remains the
 preferred form when it is cheap and applicable; inspection alone is not
 completion evidence.
+
+Use focused checks in the TDD loop and run the required gates at their
+boundaries. Run a separate full verify when it supplies evidence the other
+gates do not cover, such as a final completion check with external attestation.
 
 ## Visual Evidence
 

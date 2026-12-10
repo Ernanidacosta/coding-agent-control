@@ -216,6 +216,7 @@ anchor_json() {
   printf 'x = 1\n' > src/code.py
   commit_attestation_baseline
   printf 'x = 2\n' > src/code.py
+  write_progress done "Recheck the dirty worktree" "" high
 
   out=$(run_hook stop-verify.sh '{"stop_hook_active":false}')
   echo "$out" | jq -e '.decision == "block" and (.reason | test("RISK_ATTESTATION_UNBOUND"))' >/dev/null
@@ -414,6 +415,7 @@ anchor_json() {
   commit_attestation_baseline
   printf 'touch verifier-ran\n' >> scripts/independent.sh
   git add scripts/independent.sh
+  write_progress done "Recheck the modified verifier" "" high
 
   run bash .githooks/pre-commit
   [ "$status" -ne 0 ]

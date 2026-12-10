@@ -138,6 +138,13 @@ if [ -n "$SNAPSHOT_EXTRA" ]; then
 fi
 
 if [ "$SHARED_STATE_AVAILABLE" -eq 1 ]; then
+  STATE_RESULT=$(state_enforcement_result staged)
+  if [ -n "$STATE_RESULT" ] && [ "$(printf '%s' "$STATE_RESULT" | jq -r '.status')" = fail ]; then
+    err "$(policy_human_message "$STATE_RESULT")"
+    err "Pre-commit BLOCKED. No check ran."
+    exit 1
+  fi
+
   completion_evaluation_begin
   COMPLETION_CONTEXT=$(completion_evaluation_context_json staged standalone)
   log "completion budget: $(printf '%s' "$COMPLETION_CONTEXT" | jq -r '.budget.seconds // "unbounded"') ($(printf '%s' "$COMPLETION_CONTEXT" | jq -r '.budget.source'))"
@@ -162,7 +169,7 @@ if [ "$SHARED_STATE_AVAILABLE" -eq 1 ]; then
 fi
 
 # --- Operational state enforcement ---
-# Uses the exact same classifier as Claude/Codex Stop. New installs always
+# Recheck after verification and report advisories once. New installs always
 # include _lib.sh; the fallback warning only covers manually copied legacy
 # pre-commit hooks.
 if [ "$SHARED_STATE_AVAILABLE" -eq 1 ]; then

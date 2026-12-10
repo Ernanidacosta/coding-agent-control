@@ -60,6 +60,19 @@ if [ "$(printf '%s' "$HOST_PREFLIGHT" | jq -r '.valid')" != true ]; then
   exit 0
 fi
 
+stop_on_state_failure() {
+  local result
+  result=$(state_enforcement_result worktree)
+  [ -n "$result" ] && [ "$(printf '%s' "$result" | jq -r '.status')" = fail ] || return 1
+  emit_stop_block "$(policy_human_message "$result")$(stop_handoff_hint "$HANDOFF")"
+}
+
+# The separate state handler still reports advisories. A blocking result
+# here must prevent both receipt evaluation and the ordinary checks.
+if stop_on_state_failure; then
+  exit 0
+fi
+
 # receipt-first: an authenticated evaluation that already covers this state is
 # reused instead of running the ordinary contract again. Codex reaches this
 # same handler, so both hosts get one semantics and not two.
@@ -70,6 +83,10 @@ STATUS=$(printf '%s' "$SUMMARY" | jq -r '.status')
 if [ "$STATUS" = fail ]; then
   REASON=$(verification_summary_human "$SUMMARY" nonpass)
   emit_stop_block "${REASON}$(stop_handoff_hint "$HANDOFF")"
+  exit 0
+fi
+
+if stop_on_state_failure; then
   exit 0
 fi
 

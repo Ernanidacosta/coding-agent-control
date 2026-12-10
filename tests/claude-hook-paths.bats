@@ -76,6 +76,8 @@ install_claude() {
   mkdir -p "$SPACED/src/pkg"
   printf '[verify]\nlint = "false"\nlint_file = "false"\n\n[verify.policy]\nrequired = ["lint"]\n' > "$SPACED/agent-md.toml"
   touch "$SPACED/src/pkg/a.ts"
+  # Keep the checkpoint current so Stop reaches the deliberately failing lint.
+  touch -r "$SPACED/src/pkg/a.ts" "$SPACED/memory/progress.md"
   run_event() {
     local event="$1" payload="$2" index="${3:-0}" command
     command=$(jq -er --arg event "$event" --argjson index "$index" \

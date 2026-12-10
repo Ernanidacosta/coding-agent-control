@@ -14,10 +14,11 @@ setup() {
   MUTATE="$BATS_TEST_TMPDIR/mutate"
   RESTAGE="$BATS_TEST_TMPDIR/restage"
   CREATE="$BATS_TEST_TMPDIR/create"
+  INVALIDATE_PROGRESS="$BATS_TEST_TMPDIR/invalidate-progress"
   : > "$RUNS"
   cat > agent-md.toml <<TOML
 [verify]
-test = 'printf x >> "$RUNS"; if [ -f "$MUTATE" ]; then echo changed >> README.md; fi; if [ -f "$RESTAGE" ]; then echo s > src/restaged.sh; git add src/restaged.sh; fi; if [ -f "$CREATE" ]; then cat "$CREATE" | while read -r f; do echo c > "\$f"; done; fi; grep -qx VALID README.md'
+test = 'printf x >> "$RUNS"; if [ -f "$MUTATE" ]; then echo changed >> README.md; fi; if [ -f "$RESTAGE" ]; then echo s > src/restaged.sh; git add src/restaged.sh; fi; if [ -f "$CREATE" ]; then cat "$CREATE" | while read -r f; do echo c > "\$f"; done; fi; if [ -f "$INVALIDATE_PROGRESS" ]; then printf invalid > memory/progress.md; fi; grep -qx VALID README.md'
 
 [verify.policy]
 required = ["test"]
@@ -70,6 +71,36 @@ refused_for() {
   [ "$status" -eq 0 ] || { printf '%s\n' "$output" >&2; return 1; }
   [ "$(runs)" -eq 1 ]
   [ "$(git rev-parse HEAD^)" = "$before" ]
+}
+
+@test "stale or malformed progress and gotchas block before any check" {
+  echo 'echo b' > src/a.sh
+  git add src/a.sh
+  commit
+  refused_for STATE_PROGRESS_STALE
+  [ "$(runs)" -eq 0 ]
+
+  write_progress invalid "Malformed progress"
+  commit
+  refused_for STATE_PROGRESS_INVALID
+  [ "$(runs)" -eq 0 ]
+
+  write_progress active "Update the source"
+  printf '# Active Gotchas\n\n## Incomplete gotcha\n\nMissing the required fields.\n' > memory/gotchas.md
+  git add memory/gotchas.md
+  commit
+  refused_for STATE_GOTCHA_RULE_MISSING
+  [ "$(runs)" -eq 0 ]
+}
+
+@test "pre-commit rechecks progress after a check changes it" {
+  echo 'echo b' > src/a.sh
+  bump_progress
+  git add src/a.sh
+  touch "$INVALIDATE_PROGRESS"
+  commit
+  refused_for STATE_PROGRESS_INVALID
+  [ "$(runs)" -eq 1 ]
 }
 
 @test "B: an invalid staged document is refused when the worktree diverges" {
