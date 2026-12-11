@@ -202,7 +202,8 @@ EOF
   for host in claude codex; do
     out=$("${host}_stop" true)
     blocks_with "$out" VERIFY_REQUIRED_FAILED || { printf '%s: %s\n' "$host" "$out" >&2; return 1; }
-    ! blocks_with "$out" STOP_HANDOFF
+    blocks_with "$out" STOP_HANDOFF_AVAILABLE
+    ! blocks_with "$out" STOP_HANDOFF_INCOMPLETE
   done
   [ "$(runs)" -eq 2 ]
   # The committed policy stays required until a new baseline replaces it.
@@ -249,4 +250,102 @@ EOF
   out=$(claude_stop false)
   blocks_with "$out" STOP_HANDOFF_INCOMPLETE || { printf '%s\n' "$out" >&2; return 1; }
   blocks_with "$out" 'src/zz-later.ts'
+}
+
+
+@test "receipt failure gives an explicit blocked handoff recovery on both hosts" {
+  # Exercise the real receipt routing with a validator decision supplied only
+  # inside this scratch fixture. No installed issuer or receipt is touched.
+  printf '{"checks":[{"name":"lint","requirement":"required","execution":"completed","exit_code":1}]}\n' > .git/fixture-receipt.json
+  cat >> .claude/hooks/_lib.sh <<'EOF'
+completion_receipt_capability_available() { return 0; }
+completion_receipt_decision_json() {
+  echo validator >> .git/fixture-receipt-calls
+  printf '{"status":"current_fail","sequence":4,"receipt":".git/fixture-receipt.json"}\n'
+}
+completion_authority_evaluate_json() {
+  echo issuer >> .git/fixture-receipt-calls
+  return 1
+}
+EOF
+  git add .claude/hooks/_lib.sh
+  git commit -q -m 'Use a receipt decision fixture'
+  checkpoint None "- Fix the check when authorized." verifying
+  for host in claude codex; do
+    for retry in false true; do
+      out=$("${host}_stop" "$retry")
+      blocks_with "$out" VERIFY_RECEIPT_REUSED_FAILURE
+      blocks_with "$out" VERIFY_RECEIPT_CURRENT_FAIL
+      blocks_with "$out" STOP_HANDOFF_AVAILABLE
+      blocks_with "$out" 'Status: blocked'
+      blocks_with "$out" '## Blockers'
+      blocks_with "$out" '## Next'
+      blocks_with "$out" 'Do not repeat'
+    done
+  done
+  [ "$(runs)" -eq 0 ]
+  [ "$(wc -l < .git/fixture-receipt-calls)" -eq 4 ]
+  ! grep -q issuer .git/fixture-receipt-calls
+
+  checkpoint "- Receipt 4 records a required check failure outside the authorized scope." \
+    "- Resume the check only after the owner authorizes the fix."
+  for host in claude codex; do
+    out=$("${host}_stop" false)
+    hands_off "$out"
+    out=$("${host}_stop" true)
+    [ -z "$out" ]
+  done
+  [ "$(runs)" -eq 0 ]
+  [ "$(wc -l < .git/fixture-receipt-calls)" -eq 4 ]
+}
+
+@test "commented-out blockers and next steps do not satisfy handoff" {
+  for field in blockers next; do
+    case "$field" in
+      blockers) checkpoint $'None\n<!--\n- Hidden blocker.\n-->' ;;
+      next) checkpoint "" $'None\n<!--\n- Hidden next step.\n-->' ;;
+    esac
+    for host in claude codex; do
+      out=$("${host}_stop" false)
+      blocks_with "$out" VERIFY_REQUIRED_FAILED
+      blocks_with "$out" STOP_HANDOFF_INCOMPLETE
+    done
+  done
+  [ "$(runs)" -eq 4 ]
+}
+
+@test "a commented status cannot turn a visible done claim into a blocked handoff" {
+  cat > memory/progress.md <<'EOF'
+# Progress
+
+<!--
+## Current
+
+Status: blocked
+Task: Hidden task
+-->
+
+## Current
+
+Status: done
+Task: Visible task
+
+## Next
+
+- Follow up on the integration.
+
+## Blockers
+
+- A visible issue.
+
+## Recently Completed
+
+None
+EOF
+  for host in claude codex; do
+    out=$("${host}_stop" false)
+    blocks_with "$out" VERIFY_REQUIRED_FAILED
+    ! hands_off "$out"
+  done
+  [ "$(runs)" -eq 2 ]
 }

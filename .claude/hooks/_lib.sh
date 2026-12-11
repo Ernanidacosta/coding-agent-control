@@ -1381,6 +1381,8 @@ stop_handoff_checkpoint_json() {
   fi
   invalid=$(validate_progress_content "$content") && invalid=""
   counts=$(printf '%s\n' "$content" | awk '
+    /^<!--/ { if ($0 !~ /-->/) in_comment = 1; next }
+    in_comment { if ($0 ~ /-->/) in_comment = 0; next }
     /^## / { section = substr($0, 4); next }
     section == "Current" && /^Task:/ {
       task = substr($0, 6); gsub(/^[[:space:]]+|[[:space:]]+$/, "", task)
@@ -1437,10 +1439,16 @@ stop_handoff_message() {
 }
 
 # stop_handoff_hint <checkpoint-json>
-# Explains, inside a completion block, why a blocked Status did not hand off.
+# Explains the recovery path without treating a failed check as completion.
 stop_handoff_hint() {
   local checkpoint="$1" problems
-  [ "$(printf '%s' "$checkpoint" | jq -r '.status')" = blocked ] || return 0
+  if [ "$(printf '%s' "$checkpoint" | jq -r '.status')" != blocked ]; then
+    printf '\n\n%s' "$(policy_human_message "$(policy_result_json warn warning STOP_HANDOFF_AVAILABLE \
+      "Do not repeat the same Stop attempt without resolving the failure or recording a real blocked handoff." \
+      "If the failure cannot be resolved within the authorized task, update memory/progress.md with Status: blocked, the actual Task, the concrete failure under ## Blockers, and pending work and resume condition under ## Next. Report the task as blocked, not done. Preserve unrelated work and receipts." \
+      memory/progress.md)")"
+    return 0
+  fi
   problems=$(printf '%s' "$checkpoint" | jq -r '.problems | join("; ")')
   [ -n "$problems" ] || return 0
   printf '\n\n%s' "$(policy_human_message "$(policy_result_json warn warning STOP_HANDOFF_INCOMPLETE \
@@ -2514,7 +2522,7 @@ run_receipt_first_verification_contract() {
   if [ "$status" = current_fail ]; then
     notice=$(completion_receipt_notice_result_json "$decision" warning VERIFY_RECEIPT_CURRENT_FAIL \
       "Ordinary verification already failed for this exact state; it was not run again." \
-      "Change the workspace and complete again to trigger a fresh evaluation.")
+      "Resolve the actual failing check before retrying completion. Do not change unrelated workspace files just to invalidate the receipt.")
   else
     notice=$(completion_receipt_notice_result_json "$decision" info VERIFY_RECEIPT_REUSED \
       "Ordinary verification was reused from an authenticated receipt; the checks did not run again." \
@@ -2964,6 +2972,8 @@ validate_progress_content() {
 progress_status_from_content() {
   local content="$1"
   printf '%s\n' "$content" | awk '
+    /^<!--/ { if ($0 !~ /-->/) in_comment = 1; next }
+    in_comment { if ($0 ~ /-->/) in_comment = 0; next }
     /^## Current$/ { current = 1; next }
     /^## / { current = 0 }
     current && /^Status:/ {
