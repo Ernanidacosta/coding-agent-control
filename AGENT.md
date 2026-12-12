@@ -546,10 +546,10 @@ contract.
 
 ## 14. Communication
 
-- When the user says "yes", "do it", or "push", execute.
-- Work from raw errors and command output. If a bug report has no output,
-  ask for it.
-- Keep updates concrete: what changed, what was verified, what remains.
+- Act on user GO. Ask for missing raw output. Report changes, evidence
+  and next steps.
+- Native local tools first; Desktop Commander only for indispensable missing
+  capabilities, justify why. Process locally; return needed data.
 
 ---
 
@@ -615,7 +615,7 @@ never edits it; correcting it is the human's step.
 
 ## 17. Token-Filtered Commands (RTK)
 
-When RTK rewrites shell commands through a hook, do not prefix `rtk` by hand.
-Its filters are lossy: when output is the evidence for a claim (test results, a
-diff you describe, a log you call clean), rerun it with `rtk proxy <cmd>` and
-cite the raw output. Do not copy RTK command tables into project files.
+RTK is optional; filter large exploratory output only. Use unfiltered native commands
+for compact output, gates, security, Git writes, receipts, attestations and
+exact evidence. Save raw output and exit codes. Avoid redundant reruns.
+No double prefixes, new RTK hooks or copied command tables.

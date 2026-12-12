@@ -444,20 +444,26 @@ full_target_checksum() {
 }
 
 @test "directive known canonical predecessor upgrades all formats to changed package" {
-  install_from_file --agent=all
+  # Published v1.1.3, commit a59b27c0e84ec571d1197d814979130b924af2b0.
+  # The predecessor must not depend on the checkout under test or Git history.
+  local predecessor="$REPO/tests/fixtures/directives/v1.1.3-AGENT.md"
+  [ "$(sha256sum < "$predecessor" | cut -d ' ' -f 1)" = 7571322908f0a6ab36428824c6f33233dad5eb80712276ea5dd65ecd79ba935e ]
   package_copy "$WORK/package"
   chmod u+w "$WORK/package/AGENT.md"
+  cp "$predecessor" "$WORK/package/AGENT.md"
+  bash "$WORK/package/install.sh" --no-githooks --agent=all "$TARGET_DIR"
+  cp "$REPO/AGENT.md" "$WORK/package/AGENT.md"
   printf '\nNEW CANONICAL RULE FOR TEST\n' >> "$WORK/package/AGENT.md"
 
   run bash "$WORK/package/install.sh" --no-githooks --agent=all "$TARGET_DIR"
   [ "$status" -eq 0 ]
   for path in AGENT.md AGENTS.md CLAUDE.md; do
     cmp -s "$TARGET_DIR/$path" "$WORK/package/AGENT.md"
-    cmp -s "$TARGET_DIR/$path.bak" "$REPO/AGENT.md"
+    cmp -s "$TARGET_DIR/$path.bak" "$predecessor"
   done
   for path in .cursor/rules/agent-md.mdc .windsurf/rules/agent-md.md; do
     tail -n +5 "$TARGET_DIR/$path" | cmp - "$WORK/package/AGENT.md"
-    tail -n +5 "$TARGET_DIR/$path.bak" | cmp - "$REPO/AGENT.md"
+    tail -n +5 "$TARGET_DIR/$path.bak" | cmp - "$predecessor"
   done
   [ "$(plain_backup_count "$TARGET_DIR")" -eq 5 ]
   run bash "$WORK/package/install.sh" --no-githooks --agent=all "$TARGET_DIR"
