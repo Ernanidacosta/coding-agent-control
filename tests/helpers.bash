@@ -12,6 +12,11 @@ clear_fixture_git_environment() {
   done
 }
 
+copy_fixture_tree() {
+  local source="$1" destination="$2"
+  cp -r -- "$source" "$destination" && chmod -R u+rwX -- "$destination/${source##*/}"
+}
+
 setup_repo() {
   clear_fixture_git_environment || return 1
 
@@ -19,9 +24,13 @@ setup_repo() {
   # parent repo, cds into it. Stores the path in $REPO_DIR.
   REPO_DIR="$(mktemp -d)"
   export REPO_DIR
-  cp -r "$BATS_TEST_DIRNAME/../.claude" "$REPO_DIR/"
-  cp -r "$BATS_TEST_DIRNAME/../.codex" "$REPO_DIR/" 2>/dev/null || true
-  cp -r "$BATS_TEST_DIRNAME/../.githooks" "$REPO_DIR/" 2>/dev/null || true
+  copy_fixture_tree "$BATS_TEST_DIRNAME/../.claude" "$REPO_DIR" || return 1
+  local fixture
+  for fixture in .codex .githooks; do
+    if [ -d "$BATS_TEST_DIRNAME/../$fixture" ]; then
+      copy_fixture_tree "$BATS_TEST_DIRNAME/../$fixture" "$REPO_DIR" || return 1
+    fi
+  done
   cd "$REPO_DIR" || return 1
   git init -q
   git config user.email t@t

@@ -5,6 +5,7 @@ setup() {
   setup_repo
   export CLAUDE_PROJECT_DIR="$REPO_DIR"
   cp "$BATS_TEST_DIRNAME/../AGENT.md" .
+  chmod u+w AGENT.md
 }
 teardown() { teardown_repo; }
 

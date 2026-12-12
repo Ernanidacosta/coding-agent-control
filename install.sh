@@ -9,13 +9,14 @@
 #   ./install.sh --no-githooks /path/to/project     # skip git-hooks fallback
 #   ./install.sh --dry-run .                        # show what would change
 #   ./install.sh --no-overwrite .                   # create what is missing, never replace
+#   ./install.sh --directives=replace .              # explicitly replace local directives, with backups
 #   ./install.sh --claude-settings=merge .          # default: idempotent hook merge
 #   ./install.sh --claude-settings=replace .        # back up + overwrite
 #   ./install.sh --codex-hooks=skip .               # leave an existing .codex/hooks.json unchanged
-#   ./install.sh --ref=v1.1.0 .                     # install that release tag (or full commit SHA)
+#   ./install.sh --ref=v1.1.3 .                     # install that release tag (or full commit SHA)
 #
 # Or via curl (from inside your project dir), pinned to a release:
-#   curl -fsSL https://raw.githubusercontent.com/Ernanidacosta/coding-agent-control/refs/tags/v1.1.0/install.sh | bash -s -- --ref=v1.1.0
+#   curl -fsSL https://raw.githubusercontent.com/Ernanidacosta/coding-agent-control/refs/tags/v1.1.3/install.sh | bash -s -- --ref=v1.1.3
 #
 # --ref always fetches that GitHub archive, even when run from a local package,
 # and fails instead of falling back to another ref. Without --ref, piped
@@ -25,9 +26,10 @@
 #
 # Defaults (safe by design):
 #   --agent=all
-#   --no-overwrite OFF — we WILL replace AGENT.md etc., backing up the old
-#     copy to *.bak first. A file that already matches is left untouched, so
-#     reinstalling does not pile up redundant backups.
+#   Unknown or customized directive files block installation before target writes.
+#     Canonical historical directives may be refreshed. Explicit replacement
+#     requires --directives=replace; backups remain an additional safeguard.
+#     --no-overwrite keeps existing files and reports retained divergent directives.
 #   The source package is the directory of this script when it is run from a
 #     real file that carries the package markers; piped execution (curl|bash)
 #     always fetches the official archive instead of reusing the target.
@@ -53,6 +55,8 @@ TARGET=""
 GITHOOKS="ask"
 DRY_RUN=0
 NO_OVERWRITE=0
+DIRECTIVES_POLICY=safe
+DIRECTIVES_PARTIAL=0
 CLAUDE_SETTINGS="merge"
 CODEX_HOOKS="merge"
 REF=""
@@ -66,6 +70,7 @@ for ARG in "$@"; do
     --no-githooks) GITHOOKS="no" ;;
     --dry-run)     DRY_RUN=1 ;;
     --no-overwrite) NO_OVERWRITE=1 ;;
+    --directives=*) DIRECTIVES_POLICY="${ARG#*=}" ;;
     --claude-settings=*) CLAUDE_SETTINGS="${ARG#*=}" ;;
     --codex-hooks=*) CODEX_HOOKS="${ARG#*=}" ;;
     --help|-h)
@@ -75,6 +80,15 @@ for ARG in "$@"; do
       ;;
   esac
 done
+
+case "$DIRECTIVES_POLICY" in
+  safe|replace) ;;
+  *) echo "Error: --directives must be safe|replace" >&2; exit 1 ;;
+esac
+if [ "$DIRECTIVES_POLICY" = replace ] && [ "$NO_OVERWRITE" -eq 1 ]; then
+  echo "Error: --directives=replace cannot be combined with --no-overwrite" >&2
+  exit 1
+fi
 
 case "$CLAUDE_SETTINGS" in
   skip|replace|merge) ;;
@@ -307,7 +321,7 @@ backup_if_exists() {
     # Avoid clobbering an existing *.bak
     local BAK="$1.bak"
     local N=1
-    while [ -f "$BAK" ]; do BAK="$1.bak.$N"; N=$((N + 1)); done
+    while [ -e "$BAK" ] || [ -L "$BAK" ]; do BAK="$1.bak.$N"; N=$((N + 1)); done
     mv "$1" "$BAK"
     echo "  ! backed up $(basename "$1") → $(basename "$BAK")"
   fi
@@ -674,6 +688,122 @@ install_hook_config() {
   [ -z "$INSTALL_STOP_ENVELOPE_NOTE" ] || echo "  ✓ $INSTALL_STOP_ENVELOPE_NOTE"
 }
 
+# Exact historical bytes only. Provenance, a familiar title, or matching
+# aliases cannot establish that a user's directives are safe to replace.
+# Keep this catalog from published release bytes, separately for each format.
+canonical_directive_digest() {
+  local format="$1" digest="$2"
+  case "$format" in
+    plain)
+      case "$digest" in
+        # v1.0.0, v1.0.0-rc3, v1.0.0-rc4
+        9a35be1b1e8730ade82a4bbeaa7e1bd8d5a9302b6a05a68e16c8d54183624693) return 0 ;;
+        # v1.0.0-rc1, v1.0.0-rc2
+        d3e4206f0a4b6b038fd5f0fb84d8ad1a89780d0229ee12e7190d9950e8a87728) return 0 ;;
+        # v1.0.1, v1.0.1-rc1, v1.0.2, v1.0.2-rc1
+        fcb76e2cf412b20f1d34f3da9fb88eddf6460f50350a3abd9655e753ec5d920e) return 0 ;;
+        # v1.1.0, v1.1.0-rc1, v1.1.0-rc2, v1.1.1, v1.1.2
+        7571322908f0a6ab36428824c6f33233dad5eb80712276ea5dd65ecd79ba935e) return 0 ;;
+      esac
+      ;;
+    cursor)
+      case "$digest" in
+        # v1.0.0, v1.0.0-rc3, v1.0.0-rc4
+        8025236bd4f6ba5b78515f46f5117c59adbee657563cc67f619a7e4b5b36b2fa) return 0 ;;
+        # v1.0.0-rc1, v1.0.0-rc2
+        cd3fd4240c1a713a6c2ab8a2467bd3c8c7af140b9bc91b0c6bc87a92bb038959) return 0 ;;
+        # v1.0.1, v1.0.1-rc1, v1.0.2, v1.0.2-rc1
+        e202d9c53c01363de50f97e570bae2e13cd8de664325d0d7451973af0dea5431) return 0 ;;
+        # v1.1.0, v1.1.0-rc1, v1.1.0-rc2, v1.1.1, v1.1.2
+        879a0db29ac61af30300d66b1f7f3fdce9480bac75d99e355a2bb70644cd1095) return 0 ;;
+      esac
+      ;;
+    windsurf)
+      case "$digest" in
+        # v1.0.0, v1.0.0-rc3, v1.0.0-rc4
+        559e539a7e4ea1d1b68cec3c2c40c3afa1f980b7a52fd16c204e9f50079a4aff) return 0 ;;
+        # v1.0.0-rc1, v1.0.0-rc2
+        4d42e05da136e809ec5f2988fb90eb5dbe1c18714d8cb4661b34a0ef11a6c033) return 0 ;;
+        # v1.0.1, v1.0.1-rc1, v1.0.2, v1.0.2-rc1
+        81bc33237c41e553b8c2b57526feb85c26792ad680403d7546169f7783e8414d) return 0 ;;
+        # v1.1.0, v1.1.0-rc1, v1.1.0-rc2, v1.1.1, v1.1.2
+        a39d9ae6e07392ae723a90aa55b6b6d4d1742195e6031b9d149760e2ab966812) return 0 ;;
+      esac
+      ;;
+  esac
+  return 1
+}
+
+# All checks precede the first target write, including Git metadata.
+# Parent symlinks and non-directory parents must not redirect writes elsewhere.
+directive_preflight() {
+  local path="$1" format="$2" dst parent digest
+  dst="$TARGET/$path"
+  parent="${path%/*}"
+  if [ "$parent" != "$path" ]; then
+    while :; do
+      if [ -L "$TARGET/$parent" ] || { [ -e "$TARGET/$parent" ] && [ ! -d "$TARGET/$parent" ]; }; then
+        printf '  LOCAL_DIRECTIVES_CONFLICT: %s (unsafe parent: %s)\n' "$path" "$parent" >&2
+        return 1
+      fi
+      [[ "$parent" == */* ]] || break
+      parent="${parent%/*}"
+    done
+  fi
+  if [ -L "$dst" ] || { [ -e "$dst" ] && { [ ! -f "$dst" ] || [ ! -r "$dst" ]; }; }; then
+    printf '  LOCAL_DIRECTIVES_CONFLICT: %s (unsafe or unreadable destination)\n' "$path" >&2
+    return 1
+  fi
+  [ -e "$dst" ] || return 0
+
+  case "$format" in
+    plain) cmp -s "$dst" "$SCRIPT_DIR/AGENT.md" && return 0 ;;
+    cursor) cmp -s "$dst" <(printf '%s\n\n' "$CURSOR_DIRECTIVE_HEADER"; cat "$SCRIPT_DIR/AGENT.md") && return 0 ;;
+    windsurf) cmp -s "$dst" <(printf '%s\n\n' "$WINDSURF_DIRECTIVE_HEADER"; cat "$SCRIPT_DIR/AGENT.md") && return 0 ;;
+  esac
+
+  if [ "$NO_OVERWRITE" -eq 1 ]; then
+    DIRECTIVES_PARTIAL=1
+    printf '  LOCAL_DIRECTIVES_PARTIAL: %s (existing directives retained)\n' "$path"
+    return 0
+  fi
+  if [ "$DIRECTIVES_POLICY" = replace ]; then
+    printf '  ! explicit replacement requested: %s (backup retained)\n' "$path"
+    return 0
+  fi
+  if digest=$(verification_receipt_sha256_stream < "$dst") && canonical_directive_digest "$format" "$digest"; then
+    return 0
+  fi
+  printf '  LOCAL_DIRECTIVES_CONFLICT: %s (local or unrecognized directives)\n' "$path" >&2
+  return 1
+}
+
+CURSOR_DIRECTIVE_HEADER=$'---\nalwaysApply: true\n---'
+WINDSURF_DIRECTIVE_HEADER=$'---\ntrigger: always_on\n---'
+
+directive_conflicts=0
+directive_preflight AGENT.md plain || directive_conflicts=1
+if echo " $AGENT_LIST " | grep -qE " (codex|cursor|windsurf) "; then
+  directive_preflight AGENTS.md plain || directive_conflicts=1
+fi
+if echo " $AGENT_LIST " | grep -q " claude "; then
+  directive_preflight CLAUDE.md plain || directive_conflicts=1
+fi
+if echo " $AGENT_LIST " | grep -q " cursor "; then
+  directive_preflight .cursor/rules/agent-md.mdc cursor || directive_conflicts=1
+fi
+if echo " $AGENT_LIST " | grep -q " windsurf "; then
+  directive_preflight .windsurf/rules/agent-md.md windsurf || directive_conflicts=1
+fi
+if [ "$directive_conflicts" -ne 0 ]; then
+  echo "UPDATE BLOCKED: LOCAL_DIRECTIVES_CONFLICT" >&2
+  echo "No project files were changed. Existing instructions and installation are intact." >&2
+  echo "Review and preserve your local instructions before retrying. For regular files only," >&2
+  echo "use --directives=replace if you explicitly intend to replace them with backups." >&2
+  echo "Unsafe paths must be resolved separately; replacement does not override that check." >&2
+  exit 1
+fi
+
 # --- Master file ---
 copy_file "$SCRIPT_DIR/AGENT.md" "$TARGET/AGENT.md" "AGENT.md"
 
@@ -724,10 +854,10 @@ for TOOL in $AGENT_LIST; do
       done
       ;;
     cursor)
-      copy_with_agent_body "$TARGET/.cursor/rules/agent-md.mdc" ".cursor/rules/agent-md.mdc (Cursor)" "---"$'\n'"alwaysApply: true"$'\n'"---"
+      copy_with_agent_body "$TARGET/.cursor/rules/agent-md.mdc" ".cursor/rules/agent-md.mdc (Cursor)" "$CURSOR_DIRECTIVE_HEADER"
       ;;
     windsurf)
-      copy_with_agent_body "$TARGET/.windsurf/rules/agent-md.md" ".windsurf/rules/agent-md.md (Windsurf)" "---"$'\n'"trigger: always_on"$'\n'"---"
+      copy_with_agent_body "$TARGET/.windsurf/rules/agent-md.md" ".windsurf/rules/agent-md.md (Windsurf)" "$WINDSURF_DIRECTIVE_HEADER"
       ;;
   esac
 done
@@ -771,6 +901,8 @@ if [ "$DRY_RUN" -eq 0 ]; then
     if [ ! -f "$TARGET/memory/$F" ] && [ -f "$MEMORY_TEMPLATE_DIR/$F" ] \
       && ! same_file "$MEMORY_TEMPLATE_DIR/$F" "$TARGET/memory/$F"; then
       cp "$MEMORY_TEMPLATE_DIR/$F" "$TARGET/memory/$F"
+      # New local working state must be editable even from a sealed source.
+      chmod u+w "$TARGET/memory/$F"
     fi
   done
   echo "  ✓ memory/          (local working state; existing files preserved)"
@@ -877,7 +1009,9 @@ provenance_summary() {
 
 PROVENANCE_TARGET_SUMMARY="$INSTALL_SOURCE_KIND ${REF:--}"
 PROVENANCE_DST="$TARGET/$PROVENANCE_REL"
-if same_file "$SCRIPT_DIR" "$TARGET"; then
+if [ "$DIRECTIVES_PARTIAL" -eq 1 ]; then
+  echo "  ! LOCAL_DIRECTIVES_PARTIAL: provenance not advanced; divergent directives retained"
+elif same_file "$SCRIPT_DIR" "$TARGET"; then
   echo "  · provenance not recorded (target is the source package)"
 elif [ "$DRY_RUN" -eq 1 ]; then
   echo "  → would record     $PROVENANCE_REL ($PROVENANCE_TARGET_SUMMARY)"
@@ -910,6 +1044,8 @@ if [ -f "$SCRIPT_DIR/agent-md.toml.example" ]; then
   elif [ ! -f "$TARGET/agent-md.toml" ]; then
     if same_file "$SCRIPT_DIR/agent-md.toml.example" "$TARGET/agent-md.toml.example"; then
       report_same_file "agent-md.toml.example"
+    elif cmp -s "$SCRIPT_DIR/agent-md.toml.example" "$TARGET/agent-md.toml.example"; then
+      echo "  · already current  agent-md.toml.example"
     else
       cp "$SCRIPT_DIR/agent-md.toml.example" "$TARGET/agent-md.toml.example"
       echo "  ✓ agent-md.toml.example  (copy to agent-md.toml to declare verify commands)"
@@ -1047,7 +1183,11 @@ if [ "$IN_GIT" -eq 1 ]; then
 fi
 
 echo ""
-if [ "$DRY_RUN" -eq 1 ]; then
+if [ "$DIRECTIVES_PARTIAL" -eq 1 ]; then
+  echo "LOCAL_DIRECTIVES_PARTIAL: not a complete upgrade; review the retained instructions."
+  [ "$DRY_RUN" -eq 0 ] || echo "Dry run: no project files changed."
+  exit 0
+elif [ "$DRY_RUN" -eq 1 ]; then
   echo "▸ Dry run complete. No files changed."
 else
   echo "▸ Installation complete."

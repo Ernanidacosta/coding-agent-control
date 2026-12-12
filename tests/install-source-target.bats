@@ -26,7 +26,8 @@ teardown() {
 package_copy() {
   local dest="$1"
   mkdir -p "$dest"
-  tar -cf - -C "$REPO" --exclude=.git . | tar -xf - -C "$dest"
+  # A private package fixture must not inherit sealed source permissions.
+  tar -cf - -C "$REPO" --mode=u+rwX --exclude=.git --exclude=.agent . | tar -xf - -C "$dest"
 }
 
 build_source_archive() {
@@ -121,12 +122,12 @@ plain_backup_count() {
   [ -f "$TARGET_DIR/.claude/hooks/_lib.sh" ]
 }
 
-@test "stdin reinstall into a target that already has AGENT.md updates it without losing the source" {
+@test "explicit stdin replacement of existing AGENT.md updates it without losing the source" {
   archive=$(build_source_archive)
   printf 'PRE-EXISTING PROJECT DIRECTIVES\n' > "$TARGET_DIR/AGENT.md"
 
   cd "$TARGET_DIR"
-  run install_from_stdin "$archive" --agent=all .
+  run install_from_stdin "$archive" --directives=replace --agent=all .
   [ "$status" -eq 0 ]
 
   # The reported failure mode was a vanished source and a stat error.
@@ -199,7 +200,7 @@ plain_backup_count() {
 
 @test "backup still happens when source and target differ" {
   printf 'OLD PROJECT CONTENT\n' > "$TARGET_DIR/AGENT.md"
-  install_from_file --agent=all
+  install_from_file --directives=replace --agent=all
   [ -f "$TARGET_DIR/AGENT.md.bak" ]
   grep -q "OLD PROJECT CONTENT" "$TARGET_DIR/AGENT.md.bak"
   ! grep -q "OLD PROJECT CONTENT" "$TARGET_DIR/AGENT.md"
@@ -226,6 +227,24 @@ plain_backup_count() {
   install_from_file --no-overwrite --agent=all
   grep -q "MINE" "$TARGET_DIR/AGENT.md"
   [ ! -f "$TARGET_DIR/AGENT.md.bak" ]
+}
+
+@test "new memory is writable from read-only templates and existing state keeps its mode" {
+  package_copy "$WORK/package"
+  local templates="$WORK/package/.agent-md/templates/memory"
+  chmod u-w "$templates"/*.md
+  local before_source
+  before_source=$(stat -c %a "$templates/progress.md")
+  mkdir -p "$TARGET_DIR/memory"
+  printf 'existing state\n' > "$TARGET_DIR/memory/plan.md"
+  chmod 0400 "$TARGET_DIR/memory/plan.md"
+
+  run bash "$WORK/package/install.sh" --no-githooks --agent=all "$TARGET_DIR"
+  [ "$status" -eq 0 ]
+  printf 'local note\n' >> "$TARGET_DIR/memory/progress.md"
+  [ "$(stat -c %a "$TARGET_DIR/memory/plan.md")" = 400 ]
+  [ "$(cat "$TARGET_DIR/memory/plan.md")" = "existing state" ]
+  [ "$(stat -c %a "$templates/progress.md")" = "$before_source" ]
 }
 
 @test "existing memory working state survives a stdin reinstall" {
@@ -304,4 +323,144 @@ EOF
   after=$(find "$TMPDIR" -maxdepth 1 -name 'tmp.*' -type d 2>/dev/null | wc -l)
   [ "$before" -eq 0 ]
   [ "$after" -eq 0 ]
+}
+
+
+# Includes Git metadata, modes, backups and provenance, not only content.
+full_target_checksum() {
+  tar --sort=name -cf - -C "$TARGET_DIR" . | sha256sum
+}
+
+@test "directive conflicts on all five paths abort before any target write" {
+  install_from_file --agent=all
+  local path before
+  for path in AGENT.md AGENTS.md CLAUDE.md .cursor/rules/agent-md.mdc .windsurf/rules/agent-md.md; do
+    chmod u+w "$TARGET_DIR/$path"
+    cp "$TARGET_DIR/$path" "$WORK/original"
+    printf '\nLOCAL RULE %s\n' "$path" >> "$TARGET_DIR/$path"
+    before=$(full_target_checksum)
+    run install_from_file --agent=all
+    [ "$status" -ne 0 ]
+    [[ "$output" == *LOCAL_DIRECTIVES_CONFLICT*"$path"* ]]
+    [ "$before" = "$(full_target_checksum)" ]
+    cp "$WORK/original" "$TARGET_DIR/$path"
+  done
+}
+
+@test "directive conflicts in multiple aliases are reported without touching a fresh target" {
+  printf 'private project instruction\n' > "$TARGET_DIR/AGENT.md"
+  printf 'distinct Codex instruction\n' > "$TARGET_DIR/AGENTS.md"
+  printf 'distinct Claude instruction\n' > "$TARGET_DIR/CLAUDE.md"
+  local before
+  before=$(full_target_checksum)
+  run install_from_file --agent=all
+  [ "$status" -ne 0 ]
+  for path in AGENT.md AGENTS.md CLAUDE.md; do
+    [[ "$output" == *"$path"* ]]
+  done
+  [ "$before" = "$(full_target_checksum)" ]
+  [ ! -e "$TARGET_DIR/.agent-md" ]
+}
+
+@test "directive conflict on the last selected wrapper blocks stdin upgrade and dry run" {
+  install_from_file --agent=all
+  local archive before
+  archive=$(build_source_archive)
+  printf '\nLOCAL WINDSURF RULE\n' >> "$TARGET_DIR/.windsurf/rules/agent-md.md"
+  before=$(full_target_checksum)
+  run install_from_stdin "$archive" --agent=all "$TARGET_DIR"
+  [ "$status" -ne 0 ]
+  [[ "$output" == *LOCAL_DIRECTIVES_CONFLICT*".windsurf/rules/agent-md.md"* ]]
+  [ "$before" = "$(full_target_checksum)" ]
+  run install_from_file --agent=all --dry-run
+  [ "$status" -ne 0 ]
+  [[ "$output" == *LOCAL_DIRECTIVES_CONFLICT* ]]
+  [ "$before" = "$(full_target_checksum)" ]
+}
+
+@test "directive no-overwrite reports partial installation without advancing provenance" {
+  install_from_file --agent=all
+  local archive before
+  archive=$(build_source_archive)
+  chmod u+w "$TARGET_DIR/AGENTS.md"
+  printf '\nLOCAL CODEX RULE\n' >> "$TARGET_DIR/AGENTS.md"
+  cp "$TARGET_DIR/AGENTS.md" "$WORK/local"
+  before=$(sha256sum < "$TARGET_DIR/.agent-md/install-provenance.json")
+  run install_from_stdin "$archive" --no-overwrite --agent=all "$TARGET_DIR"
+  [ "$status" -eq 0 ]
+  [[ "$output" == *LOCAL_DIRECTIVES_PARTIAL* ]]
+  [[ "$output" != *"Installation complete."* ]]
+  cmp -s "$WORK/local" "$TARGET_DIR/AGENTS.md"
+  [ "$before" = "$(sha256sum < "$TARGET_DIR/.agent-md/install-provenance.json")" ]
+  [ ! -e "$TARGET_DIR/AGENTS.md.bak" ]
+}
+
+@test "directive replacement is explicit, backs up each alias and is idempotent" {
+  printf 'local A\n' > "$TARGET_DIR/AGENT.md"
+  printf 'local B\n' > "$TARGET_DIR/AGENTS.md"
+  printf 'local C\n' > "$TARGET_DIR/CLAUDE.md"
+  run install_from_file --agent=all --directives=replace
+  [ "$status" -eq 0 ]
+  [ "$(cat "$TARGET_DIR/AGENT.md.bak")" = 'local A' ]
+  [ "$(cat "$TARGET_DIR/AGENTS.md.bak")" = 'local B' ]
+  [ "$(cat "$TARGET_DIR/CLAUDE.md.bak")" = 'local C' ]
+  cmp -s "$TARGET_DIR/AGENTS.md" "$REPO/AGENT.md"
+  local before
+  # A successful reinstall may stage temporary config candidates. Compare
+  # the final tree, including modes and backups, without directory timestamps.
+  before=$(tar --sort=name --mtime=@0 -cf - -C "$TARGET_DIR" . | sha256sum)
+  run install_from_file --agent=all
+  [ "$status" -eq 0 ]
+  [ "$before" = "$(tar --sort=name --mtime=@0 -cf - -C "$TARGET_DIR" . | sha256sum)" ]
+}
+
+@test "directive preflight rejects symlink destinations and parent directories even with replace" {
+  local before
+  printf 'outside data\n' > "$WORK/outside"
+  ln -s "$WORK/outside" "$TARGET_DIR/AGENT.md"
+  before=$(full_target_checksum)
+  run install_from_file --agent=all --directives=replace
+  [ "$status" -ne 0 ]
+  [[ "$output" == *LOCAL_DIRECTIVES_CONFLICT*AGENT.md* ]]
+  [ "$before" = "$(full_target_checksum)" ]
+  [ "$(cat "$WORK/outside")" = 'outside data' ]
+  rm "$TARGET_DIR/AGENT.md"
+  mkdir "$WORK/outside-dir"
+  ln -s "$WORK/outside-dir" "$TARGET_DIR/.cursor"
+  before=$(full_target_checksum)
+  run install_from_file --agent=all
+  [ "$status" -ne 0 ]
+  [[ "$output" == *LOCAL_DIRECTIVES_CONFLICT*".cursor/rules/agent-md.mdc"* ]]
+  [ "$before" = "$(full_target_checksum)" ]
+  [ -z "$(ls -A "$WORK/outside-dir")" ]
+}
+
+@test "directive replacement and no-overwrite cannot be combined" {
+  local before
+  before=$(full_target_checksum)
+  run install_from_file --agent=all --directives=replace --no-overwrite
+  [ "$status" -ne 0 ]
+  [ "$before" = "$(full_target_checksum)" ]
+}
+
+@test "directive known canonical predecessor upgrades all formats to changed package" {
+  install_from_file --agent=all
+  package_copy "$WORK/package"
+  chmod u+w "$WORK/package/AGENT.md"
+  printf '\nNEW CANONICAL RULE FOR TEST\n' >> "$WORK/package/AGENT.md"
+
+  run bash "$WORK/package/install.sh" --no-githooks --agent=all "$TARGET_DIR"
+  [ "$status" -eq 0 ]
+  for path in AGENT.md AGENTS.md CLAUDE.md; do
+    cmp -s "$TARGET_DIR/$path" "$WORK/package/AGENT.md"
+    cmp -s "$TARGET_DIR/$path.bak" "$REPO/AGENT.md"
+  done
+  for path in .cursor/rules/agent-md.mdc .windsurf/rules/agent-md.md; do
+    tail -n +5 "$TARGET_DIR/$path" | cmp - "$WORK/package/AGENT.md"
+    tail -n +5 "$TARGET_DIR/$path.bak" | cmp - "$REPO/AGENT.md"
+  done
+  [ "$(plain_backup_count "$TARGET_DIR")" -eq 5 ]
+  run bash "$WORK/package/install.sh" --no-githooks --agent=all "$TARGET_DIR"
+  [ "$status" -eq 0 ]
+  [ "$(plain_backup_count "$TARGET_DIR")" -eq 5 ]
 }

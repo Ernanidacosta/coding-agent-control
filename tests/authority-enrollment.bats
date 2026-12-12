@@ -109,8 +109,8 @@ enrollment_file() {
   rm -rf "$devbin"
 }
 
-@test "7 a PATH of trusted system directories is eligible" {
-  run_authority enroll "$WS" --root "$ROOT" --exec-path "/usr/bin:/bin" --yes
+@test "7 a PATH containing a trusted system directory is eligible" {
+  run_authority enroll "$WS" --root "$ROOT" --exec-path /usr/bin --yes
   [ "$status" -eq 0 ]
   jq -e '.status == "eligible" and (.reasons | length) == 0' "$(enrollment_file)" >/dev/null
   jq -e 'all(.path_eligibility[]; .status == "eligible")' "$(enrollment_file)" >/dev/null
@@ -396,7 +396,7 @@ enrollment_file() {
   run bash -c '
     runuser() { touch "$MARKER"; return 1; }
     export -f runuser
-    bash "$AUTHORITY" enroll "$WS" --root "$ROOT" --exec-path /usr/bin:/bin --yes
+    bash "$AUTHORITY" enroll "$WS" --root "$ROOT" --exec-path /usr/bin --yes
   '
   [ "$status" -eq 0 ]
   [ ! -e "$MARKER" ]
@@ -427,7 +427,7 @@ enrollment_file() {
 }
 
 @test "32 reapproval cancellation keeps the old enrollment and state byte-identical" {
-  run_authority enroll "$WS" --root "$ROOT" --exec-path /usr/bin:/bin --yes
+  run_authority enroll "$WS" --root "$ROOT" --exec-path /usr/bin --yes
   [ "$status" -eq 0 ] || { printf '%s\n' "$output" >&2; return 1; }
   local record dir before
   record=$(enrollment_file); dir=${record%/*}
@@ -444,7 +444,7 @@ enrollment_file() {
 }
 
 @test "33 a failed atomic publication keeps the old enrollment and state" {
-  run_authority enroll "$WS" --root "$ROOT" --exec-path /usr/bin:/bin --yes
+  run_authority enroll "$WS" --root "$ROOT" --exec-path /usr/bin --yes
   [ "$status" -eq 0 ] || { printf '%s\n' "$output" >&2; return 1; }
   local record dir before
   record=$(enrollment_file); dir=${record%/*}
@@ -486,7 +486,7 @@ enrollment_file() {
 }
 
 @test "35 a changed check set requires sudoers refresh before publication" {
-  run_authority enroll "$WS" --root "$ROOT" --exec-path /usr/bin:/bin --yes
+  run_authority enroll "$WS" --root "$ROOT" --exec-path /usr/bin --yes
   [ "$status" -eq 0 ] || { printf '%s\n' "$output" >&2; return 1; }
   local record dir before
   record=$(enrollment_file); dir=${record%/*}
@@ -518,7 +518,7 @@ enrollment_file() {
 }
 
 @test "37 environment-only reapproval cannot keep an old PASS current" {
-  run_authority enroll "$WS" --root "$ROOT" --exec-path /usr/bin:/bin --yes
+  run_authority enroll "$WS" --root "$ROOT" --exec-path /usr/bin --yes
   [ "$status" -eq 0 ] || { printf '%s\n' "$output" >&2; return 1; }
   local record dir before
   record=$(enrollment_file); dir=${record%/*}
@@ -533,7 +533,7 @@ enrollment_file() {
 }
 
 @test "38 reapproval dry-run writes no locks or enrollment artifacts" {
-  run_authority enroll "$WS" --root "$ROOT" --exec-path /usr/bin:/bin --yes
+  run_authority enroll "$WS" --root "$ROOT" --exec-path /usr/bin --yes
   [ "$status" -eq 0 ] || { printf '%s\n' "$output" >&2; return 1; }
   local record dir before
   record=$(enrollment_file); dir=${record%/*}

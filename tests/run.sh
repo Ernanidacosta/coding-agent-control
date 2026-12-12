@@ -12,6 +12,24 @@ set -u
 ROOT=$(cd "$(dirname "$0")/.." && pwd) || exit 1
 cd "$ROOT" || exit 1
 
+# In a receipt run bubblewrap creates /etc as a runner-owned directory on
+# its read-only root. Nested authority fixtures also check the mode of each
+# system trust parent. Remount the exposed files under non-writable parents.
+if [ "$ROOT" = /workspace ] && [ "${TMPDIR:-}" = /runtime/tmp ]; then
+  test_etc=(--tmpfs /etc)
+  for path in /etc/ld.so.cache /etc/nsswitch.conf /etc/passwd /etc/group \
+    /etc/resolv.conf /etc/hosts /etc/localtime /etc/ssl/certs /etc/ssl/cert.pem; do
+    [ ! -e "$path" ] || test_etc+=(--ro-bind "$path" "$path")
+  done
+  # Use the same scratch mount at /tmp. The inner fixtures may bind their
+  # tool directories from there, and reserve /runtime for their own scratch.
+  # TLS fixtures supply their own certificate parameters; the host config is absent.
+  exec bwrap --unshare-user --unshare-pid --cap-drop ALL --die-with-parent \
+    --ro-bind / / --proc /proc --dev /dev --bind /runtime /runtime --bind /tmp /tmp \
+    --bind /dev/shm /dev/shm "${test_etc[@]}" --chmod 0555 /etc/ssl --chmod 0555 /etc --remount-ro /etc \
+    --setenv TMPDIR /tmp --setenv OPENSSL_CONF /dev/null -- bash "$ROOT/tests/run.sh"
+fi
+
 # The verification caller can be a Git hook with a different index and gitdir.
 # shellcheck source=tests/helpers.bash
 . "$ROOT/tests/helpers.bash" || exit 1

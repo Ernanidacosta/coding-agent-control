@@ -6,6 +6,7 @@
 # means only "the command exited 0".
 
 load authority-helpers
+load helpers
 
 setup() {
   AUTHORITY="$BATS_TEST_DIRNAME/../examples/local-issuer/agent-md-authority"
@@ -15,7 +16,7 @@ setup() {
 
   REPO_DIR="$(mktemp -d)"
   export REPO_DIR
-  cp -r "$BATS_TEST_DIRNAME/../.claude" "$REPO_DIR/"
+  copy_fixture_tree "$BATS_TEST_DIRNAME/../.claude" "$REPO_DIR"
   mkdir -p "$REPO_DIR/.agent-md/bin"
   printf '#!/bin/bash\n' > "$REPO_DIR/.agent-md/bin/verify.sh"
   git -C "$REPO_DIR" init -q
@@ -546,12 +547,22 @@ assert_parity() {
 @test "48 the descending rule targets the execution account, never a developer" {
   write_contract 'echo hello'
   approve
+  local dir record
+  dir=$(project_dir)
+  record="$dir/enrollment.json"
+  # The enclosing authority can run this test as agentmd-runner. The policy
+  # fixture must have a distinct developer to exercise the descending hop.
+  chmod u+w "$dir"
+  jq '.execution.user = "fixture-developer"' "$record" > "$record.next"
+  mv "$record.next" "$record"
+  chmod 0555 "$dir"
   run bash "$AUTHORITY" sudoers "$PROJECT_ID" --root "$ROOT"
   [ "$status" -eq 0 ]
   [[ "$output" == *"ALL=(agentmd-runner)"* ]]
   [[ "$output" != *"ALL=(ALL)"* ]]
   [[ "$output" != *"(root)"* ]]
-  [[ "$output" != *"ALL=($(id -un))"* ]]
+  [[ "$output" != *"ALL=(fixture-developer)"* ]]
+  [[ "$output" == *"fixture-developer ALL=(agentmd)"* ]]
   [[ "$output" == *"run-check $PROJECT_ID"* ]]
 }
 

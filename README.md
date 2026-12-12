@@ -85,16 +85,41 @@ budgets are implementation-dependent; keep project additions short.
 
 ### Stable (recommended)
 
+The command below targets v1.1.3; use it once that release is published.
+
 Install a release. The installer and the package both come from the same tag:
 
 ```bash
 # From inside your project directory
-curl -fsSL https://raw.githubusercontent.com/Ernanidacosta/coding-agent-control/refs/tags/v1.1.0/install.sh | bash -s -- --ref=v1.1.0
+curl -fsSL https://raw.githubusercontent.com/Ernanidacosta/coding-agent-control/refs/tags/v1.1.3/install.sh | bash -s -- --ref=v1.1.3
 ```
 
 `--ref` takes a release tag or a full 40-character commit SHA. It always
 installs that GitHub archive and fails instead of falling back to another ref.
 Use a release tag for production and dogfooding baselines.
+
+### Safe updates
+
+Use the installer from the **new release tag**, not an older installer with
+only a changed `--ref`. Starting with v1.1.3 (once published), the default
+installer checks the directive files it would write before modifying the
+project. It refreshes exact canonical directives from known releases and
+creates missing files. If a file contains local instructions or unrecognized
+content, it reports `LOCAL_DIRECTIVES_CONFLICT`, exits nonzero, and leaves the
+project and its recorded install provenance untouched.
+
+This protects `AGENT.md`, `AGENTS.md`, `CLAUDE.md`, and the managed Cursor and
+Windsurf rule files selected by the command. Keep the existing installation
+and ask for a reviewed migration of local rules if a conflict occurs.
+Do not delete the files to get past the check. `--directives=replace` explicitly
+permits replacement of regular directive files with backups; use it only
+after preserving any instructions that must remain active. Unsafe paths such
+as symlinks still block. `--no-overwrite` is an explicit partial-install option:
+if divergent directives are retained, the installer reports
+`LOCAL_DIRECTIVES_PARTIAL` and does not advance provenance or claim a complete
+upgrade (the explicit partial-install command still exits zero). The two
+options cannot be combined. A dry run uses the same
+preflight. Older installers do not gain this protection retroactively.
 
 ### Development
 
@@ -716,7 +741,7 @@ instead. Combining `--ref` with either environment override is an error, and a
 ref that cannot be fetched fails with no fallback. `--dry-run` reports the
 source and ref it would use and writes nothing.
 
-Every real install records `.agent-md/install-provenance.json`:
+A completed install records `.agent-md/install-provenance.json`:
 
 ```json
 {

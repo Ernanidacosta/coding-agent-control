@@ -4,7 +4,7 @@ load helpers
 
 setup() {
   setup_repo
-  cp -r "$BATS_TEST_DIRNAME/../.agent-md" .
+  copy_fixture_tree "$BATS_TEST_DIRNAME/../.agent-md" .
   mkdir -p src
   printf '#!/bin/sh\nprintf ok\\n\n' > src/app.sh
   chmod +x src/app.sh

@@ -9,7 +9,7 @@ setup() {
 
 teardown() { rm -rf "$TARGET_DIR"; }
 
-install_agents() { bash "$REPO/install.sh" --agent=all --no-githooks "$TARGET_DIR" >/dev/null; }
+install_agents() { bash "$REPO/install.sh" --agent=all --no-githooks "$@" "$TARGET_DIR" >/dev/null; }
 
 source_manifest() {
   bash -c 'cd "$1" && . "$2" && verification_receipt_source_manifest_json worktree' \
@@ -106,7 +106,7 @@ host_paths() {
   printf 'older rule\n' > "$TARGET_DIR/.windsurf/rules/agent-md.md"
   chmod 0644 "$TARGET_DIR/.cursor/rules/agent-md.mdc"
   chmod 0600 "$TARGET_DIR/.windsurf/rules/agent-md.md"
-  install_agents
+  install_agents --directives=replace
   [ "$(stat -c %a "$TARGET_DIR/.cursor/rules/agent-md.mdc")" = 644 ]
   [ "$(stat -c %a "$TARGET_DIR/.windsurf/rules/agent-md.md")" = 600 ]
   [ "$(stat -c %a "$TARGET_DIR/.cursor/rules/agent-md.mdc.bak")" = 644 ]
