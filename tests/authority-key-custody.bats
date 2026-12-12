@@ -301,13 +301,28 @@ mode_of_path() { stat -c %a "$1"; }
 }
 
 @test "30 no key material is committed to the repository" {
-  run bash -c "git -C '$BATS_TEST_DIRNAME/..' ls-files | grep -E '\\.key$|issuer-.*\\.pub$'"
-  [ "$status" -ne 0 ]
+  local repo
+  repo=$(cd "$BATS_TEST_DIRNAME/.." && pwd)
+  if [ "$(git -C "$repo" rev-parse --show-toplevel 2>/dev/null)" = "$repo" ]; then
+    run git -C "$repo" ls-files
+  else
+    run find "$repo" -type f
+  fi
+  [ "$status" -eq 0 ]
+  [ -n "$output" ]
+  run grep -E '\.key$|issuer-.*\.pub$' <<<"$output"
+  [ "$status" -eq 1 ]
 }
 
 @test "31 the repository contains no PEM private key" {
-  run bash -c "git -C '$BATS_TEST_DIRNAME/..' grep -l 'BEGIN PRIVATE KEY' -- . ':!tests/*'"
-  [ "$status" -ne 0 ]
+  local repo
+  repo=$(cd "$BATS_TEST_DIRNAME/.." && pwd)
+  if [ "$(git -C "$repo" rev-parse --show-toplevel 2>/dev/null)" = "$repo" ]; then
+    run git -C "$repo" grep -l 'BEGIN PRIVATE KEY' -- . ':!tests/*'
+  else
+    run grep -rl --exclude-dir=tests 'BEGIN PRIVATE KEY' "$repo"
+  fi
+  [ "$status" -eq 1 ]
 }
 
 # --- rotation is prepared, not performed ------------------------------------

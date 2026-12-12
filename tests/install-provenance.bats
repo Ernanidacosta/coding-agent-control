@@ -14,7 +14,7 @@ setup_file() {
   REPO="$(cd "$BATS_TEST_DIRNAME/.." && pwd)"
   FIXTURES="$BATS_FILE_TMPDIR/fixtures"
   mkdir -p "$FIXTURES/stage/coding-agent-control-main" "$FIXTURES/git"
-  tar -cf - -C "$REPO" --exclude=.git --exclude=.agent . \
+  tar -cf - -C "$REPO" --mode=u+rwX --exclude=.git --exclude=.agent . \
     | tar -xf - -C "$FIXTURES/stage/coding-agent-control-main"
 
   # A plain tarball carries no commit metadata, like a hand-built archive.

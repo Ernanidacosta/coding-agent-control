@@ -11,7 +11,7 @@ load helpers
 
 setup() {
   setup_repo
-  cp -r "$BATS_TEST_DIRNAME/../.agent-md" "$REPO_DIR/"
+  copy_fixture_tree "$BATS_TEST_DIRNAME/../.agent-md" "$REPO_DIR"
   RUNS="$BATS_TEST_TMPDIR/verify-runs"
   : > "$RUNS"
   printf "[verify]\nlint = 'printf x >> \"%s\"; exit 1'\n\n[verify.policy]\nrequired = [\"lint\"]\n" \

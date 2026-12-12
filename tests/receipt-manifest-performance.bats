@@ -13,7 +13,7 @@ setup() {
   export INSTRUMENT_DIR
   # The mechanism manifest covers .agent-md/bin/verify.sh, so identity is only
   # valid when that tree is present too.
-  cp -r "$BATS_TEST_DIRNAME/../.agent-md" .
+  copy_fixture_tree "$BATS_TEST_DIRNAME/../.agent-md" .
 }
 teardown() {
   rm -rf "$INSTRUMENT_DIR"

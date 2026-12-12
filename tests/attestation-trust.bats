@@ -4,7 +4,7 @@ load helpers
 
 setup() {
   setup_repo
-  cp -r "$BATS_TEST_DIRNAME/../.agent-md" .
+  copy_fixture_tree "$BATS_TEST_DIRNAME/../.agent-md" .
   cp "$BATS_TEST_DIRNAME/../AGENT.md" .
   cp "$BATS_TEST_DIRNAME/../CLAUDE.md" .
   mkdir -p scripts

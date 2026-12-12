@@ -254,7 +254,7 @@ seed_commit() {
   ' >/dev/null
 
   # Valid branch.
-  cp -r "$BATS_TEST_DIRNAME/../.agent-md" .
+  copy_fixture_tree "$BATS_TEST_DIRNAME/../.agent-md" .
   run bash -c '. .claude/hooks/_lib.sh; verification_receipt_identity_json worktree'
   [ "$status" -eq 0 ]
   printf '%s' "$output" | jq -e '

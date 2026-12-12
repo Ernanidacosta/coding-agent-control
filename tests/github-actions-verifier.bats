@@ -8,7 +8,7 @@ setup() {
   cp "$BATS_TEST_DIRNAME/../examples/github-actions/github-actions-independent.sh" examples/github-actions/
   cp "$BATS_TEST_DIRNAME/../examples/github-actions/github-actions-independent.conf" examples/github-actions/
   printf 'name: ci\non: [push]\n' > .github/workflows/ci.yml
-  chmod +x examples/github-actions/github-actions-independent.sh
+  chmod u+wx examples/github-actions/github-actions-independent.sh
   ln -s "$(command -v git)" no-gh-bin/git
   ln -s "$(command -v jq)" no-gh-bin/jq
   write_fake_gh

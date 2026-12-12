@@ -350,6 +350,7 @@ seed_agent_scratch() {
 }
 
 @test "26 this repository ignores .agent/ without the developer's global config" {
+  cp "$BATS_TEST_DIRNAME/../.gitignore" "$REPO/.gitignore"
   GIT_CONFIG_GLOBAL=/dev/null GIT_CONFIG_NOSYSTEM=1 HOME=/nonexistent \
-    git -C "$BATS_TEST_DIRNAME/.." check-ignore -q .agent/run/events.jsonl
+    git -C "$REPO" check-ignore -q .agent/run/events.jsonl
 }

@@ -132,16 +132,42 @@ suprimido. Detalhes em
 
 ### Estável (recomendado)
 
+O comando abaixo aponta para v1.1.3; use-o quando essa release for publicada.
+
 Instale uma release. O installer e o pacote vêm da mesma tag:
 
 ```bash
 # Dentro do diretório do seu projeto
-curl -fsSL https://raw.githubusercontent.com/Ernanidacosta/coding-agent-control/refs/tags/v1.1.0/install.sh | bash -s -- --ref=v1.1.0
+curl -fsSL https://raw.githubusercontent.com/Ernanidacosta/coding-agent-control/refs/tags/v1.1.3/install.sh | bash -s -- --ref=v1.1.3
 ```
 
 `--ref` aceita uma tag de release ou um SHA de commit completo (40 caracteres).
 Ele sempre instala esse archive do GitHub e falha em vez de cair para outro ref.
 Use uma tag de release como baseline de produção e dogfooding.
+
+### Atualização segura
+
+Use o instalador da **nova tag de release**, e não um instalador antigo
+mudando apenas o `--ref`. A partir da v1.1.3 (quando publicada), o instalador
+padrão verifica os arquivos de diretivas que pretende escrever antes de
+modificar o projeto. Atualiza diretivas canônicas reconhecidas de releases
+anteriores e cria arquivos ausentes. Conteúdo local ou desconhecido causa
+`LOCAL_DIRECTIVES_CONFLICT`, retorno diferente de zero e preserva o projeto
+e a provenance existente sem alterações.
+
+A proteção abrange `AGENT.md`, `AGENTS.md`, `CLAUDE.md` e as regras
+gerenciadas de Cursor e Windsurf selecionadas pelo comando. Em caso de
+conflito, mantenha a instalação atual e solicite uma migração revisada das
+instruções locais. Não apague os arquivos para contornar a verificação.
+`--directives=replace` permite substituir arquivos regulares de diretivas
+explicitamente, com backups; use somente depois de preservar as instruções
+que precisam continuar ativas. Caminhos inseguros, como links simbólicos,
+continuam bloqueados. `--no-overwrite` permite instalação parcial: se
+diretivas divergentes forem mantidas, informa `LOCAL_DIRECTIVES_PARTIAL`,
+não avança a provenance e não declara atualização completa (o comando
+parcial explícito ainda retorna zero). As duas
+opções não podem ser combinadas. O dry-run usa a mesma verificação.
+Instaladores antigos não ganham essa proteção retroativamente.
 
 ### Desenvolvimento
 
@@ -153,7 +179,7 @@ curl -fsSL https://raw.githubusercontent.com/Ernanidacosta/coding-agent-control/
 Os dois comandos baixam coding-agent-control de seu repositório GitHub
 standalone. Não é a URL de instalação do upstream.
 
-Toda instalação real grava `.agent-md/install-provenance.json` com `source`
+Uma instalação concluída grava `.agent-md/install-provenance.json` com `source`
 (`github-ref`, `package`, `archive-local`, `url` ou `development`), `ref`,
 `source_url` sem credenciais e `archive_commit`, o commit que o próprio archive
 declara. Não há timestamp. `./.agent-md/bin/doctor.sh` mostra esses dados e o

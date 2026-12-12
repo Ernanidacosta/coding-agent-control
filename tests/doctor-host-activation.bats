@@ -9,7 +9,7 @@ load helpers
 
 setup() {
   setup_repo
-  cp -r "$BATS_TEST_DIRNAME/../.agent-md" "$REPO_DIR/"
+  copy_fixture_tree "$BATS_TEST_DIRNAME/../.agent-md" "$REPO_DIR"
   export HOME="$BATS_TEST_TMPDIR/home"
   mkdir -p "$HOME" "$BATS_TEST_TMPDIR/bin"
   export AGENT_MD_CLAUDE_MANAGED_SETTINGS="$BATS_TEST_TMPDIR/managed-settings.json"

@@ -4,7 +4,7 @@ load helpers
 
 setup() {
   setup_repo
-  cp -r "$BATS_TEST_DIRNAME/../.agent-md" .
+  copy_fixture_tree "$BATS_TEST_DIRNAME/../.agent-md" .
 }
 
 teardown() { teardown_repo; }
@@ -343,12 +343,12 @@ SH
   chmod +x fake-bin/timeout
   export TIMEOUT_CALLS="$PWD/timeout-calls"
 
-  run env PATH="$PWD/fake-bin:$PATH" bash .codex/hooks/stop.sh <<<'{"stop_hook_active":false}'
+  run --separate-stderr env PATH="$PWD/fake-bin:$PATH" bash .codex/hooks/stop.sh <<<'{"stop_hook_active":false}'
   [ "$status" -eq 0 ]
   [ "$(grep -c '^10s$' "$TIMEOUT_CALLS")" -eq 2 ]
 
   for handler in state-enforcement.sh sensory-reminder.sh; do
-    run env PATH="$PWD/fake-bin:$PATH" TIMEOUT_FAIL_HOOK="$handler" \
+    run --separate-stderr env PATH="$PWD/fake-bin:$PATH" TIMEOUT_FAIL_HOOK="$handler" \
       bash .codex/hooks/stop.sh <<<'{"stop_hook_active":false}'
     [ "$status" -eq 0 ]
     echo "$output" | jq -e --arg handler "$handler" '
