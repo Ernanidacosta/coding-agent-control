@@ -151,14 +151,18 @@ Use o instalador da **nova tag de release**, e não um instalador antigo
 mudando apenas o `--ref`. A partir da v1.1.3 (quando publicada), o instalador
 padrão verifica os arquivos de diretivas que pretende escrever antes de
 modificar o projeto. Atualiza diretivas canônicas reconhecidas de releases
-anteriores e cria arquivos ausentes. Conteúdo local ou desconhecido causa
-`LOCAL_DIRECTIVES_CONFLICT`, retorno diferente de zero e preserva o projeto
-e a provenance existente sem alterações.
+anteriores e cria arquivos ausentes. A partir da release seguinte à v1.1.4,
+acréscimos locais a um corpo canônico publicado, como uma seção de regras do
+projeto, são mesclados à atualização pelo merge de três vias do Git, e o
+comando normal conclui sem opções extras. Conteúdo desconhecido, linhas
+canônicas editadas ou removidas, ou acréscimos onde a atualização altera o
+texto causam `LOCAL_DIRECTIVES_CONFLICT` com o motivo, retorno diferente de
+zero e preservam o projeto e a provenance existente sem alterações.
 
 A proteção abrange `AGENT.md`, `AGENTS.md`, `CLAUDE.md` e as regras
 gerenciadas de Cursor e Windsurf selecionadas pelo comando. Em caso de
-conflito, mantenha a instalação atual e solicite uma migração revisada das
-instruções locais. Não apague os arquivos para contornar a verificação.
+conflito, mantenha a instalação atual e reconcilie as instruções locais.
+Não apague os arquivos para contornar a verificação.
 `--directives=replace` permite substituir arquivos regulares de diretivas
 explicitamente, com backups; use somente depois de preservar as instruções
 que precisam continuar ativas. Caminhos inseguros, como links simbólicos,

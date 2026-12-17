@@ -104,13 +104,18 @@ Use the installer from the **new release tag**, not an older installer with
 only a changed `--ref`. Starting with v1.1.3 (once published), the default
 installer checks the directive files it would write before modifying the
 project. It refreshes exact canonical directives from known releases and
-creates missing files. If a file contains local instructions or unrecognized
-content, it reports `LOCAL_DIRECTIVES_CONFLICT`, exits nonzero, and leaves the
-project and its recorded install provenance untouched.
+creates missing files. Starting with the release after v1.1.4, local
+additions to a published canonical body, such as a project rules section, are
+merged into the update with Git's three-way merge, and the normal command
+completes without extra options. If a file contains unrecognized content,
+edits or removes canonical lines, or adds lines where the update changes
+them, the installer reports `LOCAL_DIRECTIVES_CONFLICT` with the reason,
+exits nonzero, and leaves the project and its recorded install provenance
+untouched.
 
 This protects `AGENT.md`, `AGENTS.md`, `CLAUDE.md`, and the managed Cursor and
 Windsurf rule files selected by the command. Keep the existing installation
-and ask for a reviewed migration of local rules if a conflict occurs.
+and reconcile the local rules if a conflict occurs.
 Do not delete the files to get past the check. `--directives=replace` explicitly
 permits replacement of regular directive files with backups; use it only
 after preserving any instructions that must remain active. Unsafe paths such

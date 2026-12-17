@@ -31,9 +31,13 @@ package_copy() {
 }
 
 build_source_archive() {
-  local stage="$WORK/stage"
+  local stage="$WORK/stage" source="${1:-}"
   mkdir -p "$stage"
-  package_copy "$stage/coding-agent-control-main"
+  if [ -n "$source" ]; then
+    cp -a "$source" "$stage/coding-agent-control-main"
+  else
+    package_copy "$stage/coding-agent-control-main"
+  fi
   tar -czf "$WORK/package.tar.gz" -C "$stage" coding-agent-control-main
   printf '%s\n' "$WORK/package.tar.gz"
 }
@@ -331,20 +335,157 @@ full_target_checksum() {
   tar --sort=name -cf - -C "$TARGET_DIR" . | sha256sum
 }
 
-@test "directive conflicts on all five paths abort before any target write" {
+DIRECTIVE_PATHS="AGENT.md AGENTS.md CLAUDE.md .cursor/rules/agent-md.mdc .windsurf/rules/agent-md.md"
+
+# Line of the directive body inside each installed format: wrappers carry a
+# three-line front matter header and one blank line before the body.
+body_line() {
+  case "$1" in
+    .cursor/*|.windsurf/*) echo $(( $2 + 4 )) ;;
+    *) echo "$2" ;;
+  esac
+}
+
+# A release whose canonical body changed on line 3. As in a real release, the
+# previous body ships as a directive base.
+changed_package() {
+  package_copy "$1"
+  chmod u+w "$1/AGENT.md"
+  cp "$1/AGENT.md" "$1/.agent-md/directive-bases/previous-AGENT.md"
+  sed -i '3s/^/UPSTREAM CHANGE /' "$1/AGENT.md"
+}
+
+# The selected format of a body, as the installer composes it.
+compose_directive() {
+  local path="$1" body="$2"
+  case "$path" in
+    .cursor/*) printf -- '---\nalwaysApply: true\n---\n\n'; cat "$body" ;;
+    .windsurf/*) printf -- '---\ntrigger: always_on\n---\n\n'; cat "$body" ;;
+    *) cat "$body" ;;
+  esac
+}
+
+# The e-ARI customization: a project rules block right after the title.
+with_project_rules() {
+  sed -i '2a ## Project-specific rules\n\nRead and follow `docs/development/PROJECT_RULES.md` before planning, editing, or resuming work.\n' "$1"
+}
+
+# Everything except the directive surfaces, their backups and provenance.
+local_state_checksum() {
+  local f
+  while IFS= read -r -d '' f; do
+    printf '%s %s\n' "$f" "$(stat -c '%a' "$TARGET_DIR/$f")"
+    cat "$TARGET_DIR/$f"
+  done < <(cd "$TARGET_DIR" && find . -path ./.git -prune -o -type f \
+    ! -name 'AGENT*.md*' ! -name 'CLAUDE.md*' ! -name 'agent-md.md*' ! -name 'agent-md.mdc*' \
+    ! -name 'install-provenance.json' -print0 | LC_ALL=C sort -z) | sha256sum
+}
+
+@test "local directive additions on all five paths survive a normal update" {
   install_from_file --agent=all
+  changed_package "$WORK/package"
+  local path
+  for path in $DIRECTIVE_PATHS; do
+    chmod u+w "$TARGET_DIR/$path"
+    printf '\nLOCAL RULE %s\n' "$path" >> "$TARGET_DIR/$path"
+  done
+  run bash "$WORK/package/install.sh" --no-githooks --agent=all "$TARGET_DIR"
+  [ "$status" -eq 0 ]
+  [[ "$output" != *LOCAL_DIRECTIVES* ]]
+  for path in $DIRECTIVE_PATHS; do
+    { compose_directive "$path" "$WORK/package/AGENT.md"; printf '\nLOCAL RULE %s\n' "$path"; } \
+      | cmp - "$TARGET_DIR/$path"
+  done
+}
+
+@test "conflicting local directive edits on any of the five paths abort before any target write" {
+  install_from_file --agent=all
+  changed_package "$WORK/package"
   local path before
-  for path in AGENT.md AGENTS.md CLAUDE.md .cursor/rules/agent-md.mdc .windsurf/rules/agent-md.md; do
+  for path in $DIRECTIVE_PATHS; do
     chmod u+w "$TARGET_DIR/$path"
     cp "$TARGET_DIR/$path" "$WORK/original"
-    printf '\nLOCAL RULE %s\n' "$path" >> "$TARGET_DIR/$path"
+    sed -i "$(body_line "$path" 3)a LOCAL RULE NEXT TO THE UPSTREAM CHANGE" "$TARGET_DIR/$path"
     before=$(full_target_checksum)
-    run install_from_file --agent=all
+    run bash "$WORK/package/install.sh" --no-githooks --agent=all "$TARGET_DIR"
     [ "$status" -ne 0 ]
-    [[ "$output" == *LOCAL_DIRECTIVES_CONFLICT*"$path"* ]]
+    [[ "$output" == *LOCAL_DIRECTIVES_CONFLICT*"$path"*overlap* ]]
     [ "$before" = "$(full_target_checksum)" ]
     cp "$WORK/original" "$TARGET_DIR/$path"
   done
+}
+
+@test "normal upgrade merges e-ARI customized aliases and keeps every other local file" {
+  local predecessor="$REPO/.agent-md/directive-bases/v1.1.3-AGENT.md" path provenance local_state
+  package_copy "$WORK/old"
+  chmod u+w "$WORK/old/AGENT.md"
+  cp "$predecessor" "$WORK/old/AGENT.md"
+  bash "$WORK/old/install.sh" --no-githooks --agent=all "$TARGET_DIR"
+  for path in AGENT.md AGENTS.md CLAUDE.md; do
+    chmod 600 "$TARGET_DIR/$path"
+    with_project_rules "$TARGET_DIR/$path"
+    cp "$TARGET_DIR/$path" "$WORK/customized"
+  done
+  chmod 600 "$TARGET_DIR/.cursor/rules/agent-md.mdc" "$TARGET_DIR/.windsurf/rules/agent-md.md"
+  mkdir -p "$TARGET_DIR/docs/development"
+  printf 'local project rules\n' > "$TARGET_DIR/docs/development/PROJECT_RULES.md"
+  printf 'Status: active\nTask: local work\n' > "$TARGET_DIR/memory/progress.md"
+  grep -q '"source": "package"' "$TARGET_DIR/.agent-md/install-provenance.json"
+  local_state=$(local_state_checksum)
+  cp "$REPO/AGENT.md" "$WORK/expected"
+  with_project_rules "$WORK/expected"
+
+  run install_from_stdin "$(build_source_archive)" --agent=all "$TARGET_DIR"
+  [ "$status" -eq 0 ]
+  [[ "$output" == *"Installation complete."* ]]
+  [[ "$output" != *LOCAL_DIRECTIVES* ]]
+  for path in AGENT.md AGENTS.md CLAUDE.md; do
+    cmp -s "$WORK/expected" "$TARGET_DIR/$path"
+    cmp -s "$WORK/customized" "$TARGET_DIR/$path.bak"
+    [ "$(stat -c '%a' "$TARGET_DIR/$path")" = 600 ]
+  done
+  for path in .cursor/rules/agent-md.mdc .windsurf/rules/agent-md.md; do
+    compose_directive "$path" "$REPO/AGENT.md" | cmp - "$TARGET_DIR/$path"
+    [ "$(stat -c '%a' "$TARGET_DIR/$path")" = 600 ]
+  done
+  [ "$local_state" = "$(local_state_checksum)" ]
+  grep -q '"source": "archive-local"' "$TARGET_DIR/.agent-md/install-provenance.json"
+  [ "$(plain_backup_count "$TARGET_DIR")" -eq 5 ]
+
+  local before
+  before=$(tar --sort=name --mtime=@0 -cf - -C "$TARGET_DIR" . | sha256sum)
+  run install_from_stdin "$(build_source_archive)" --agent=all "$TARGET_DIR"
+  [ "$status" -eq 0 ]
+  [ "$before" = "$(tar --sort=name --mtime=@0 -cf - -C "$TARGET_DIR" . | sha256sum)" ]
+
+  # A later release: the body changes again and the previous body ships as a base.
+  package_copy "$WORK/next"
+  chmod u+w "$WORK/next/AGENT.md"
+  cp "$REPO/AGENT.md" "$WORK/next/.agent-md/directive-bases/v1.1.4-AGENT.md"
+  printf '\nNEW CANONICAL RULE FOR TEST\n' >> "$WORK/next/AGENT.md"
+  cp "$WORK/next/AGENT.md" "$WORK/expected"
+  with_project_rules "$WORK/expected"
+  run bash "$WORK/next/install.sh" --no-githooks --agent=all "$TARGET_DIR"
+  [ "$status" -eq 0 ]
+  for path in AGENT.md AGENTS.md CLAUDE.md; do
+    cmp -s "$WORK/expected" "$TARGET_DIR/$path"
+  done
+  [ "$local_state" = "$(local_state_checksum)" ]
+}
+
+@test "directive bases are published canonical bodies listed in the installer catalog" {
+  local base digest header available=""
+  for base in "$REPO"/.agent-md/directive-bases/*.md "$REPO/AGENT.md"; do
+    digest=$(sha256sum < "$base" | cut -d ' ' -f 1)
+    grep -q "^ *$digest) return 0 ;;" "$REPO/install.sh"
+    for header in $'---\nalwaysApply: true\n---' $'---\ntrigger: always_on\n---'; do
+      grep -q "^ *$({ printf '%s\n\n' "$header"; cat "$base"; } | sha256sum | cut -d ' ' -f 1)) return 0 ;;" "$REPO/install.sh"
+    done
+    available="$available $digest"
+  done
+  # v1.1.0 through v1.1.3, then v1.1.4. A changed body must keep its predecessor as a base.
+  [[ "$available" == *7571322908f0a6ab36428824c6f33233dad5eb80712276ea5dd65ecd79ba935e* ]]
+  [[ "$available" == *8aad4cfd8563f124c1b570cfdff674c19cabde8b93b4ed34433aacd0a7d534fb* ]]
 }
 
 @test "directive conflicts in multiple aliases are reported without touching a fresh target" {
@@ -364,15 +505,17 @@ full_target_checksum() {
 
 @test "directive conflict on the last selected wrapper blocks stdin upgrade and dry run" {
   install_from_file --agent=all
-  local archive before
-  archive=$(build_source_archive)
-  printf '\nLOCAL WINDSURF RULE\n' >> "$TARGET_DIR/.windsurf/rules/agent-md.md"
+  local archive before path=.windsurf/rules/agent-md.md
+  changed_package "$WORK/package"
+  archive=$(build_source_archive "$WORK/package")
+  chmod u+w "$TARGET_DIR/$path"
+  sed -i "$(body_line "$path" 3)a LOCAL WINDSURF RULE" "$TARGET_DIR/$path"
   before=$(full_target_checksum)
   run install_from_stdin "$archive" --agent=all "$TARGET_DIR"
   [ "$status" -ne 0 ]
-  [[ "$output" == *LOCAL_DIRECTIVES_CONFLICT*".windsurf/rules/agent-md.md"* ]]
+  [[ "$output" == *LOCAL_DIRECTIVES_CONFLICT*"$path"* ]]
   [ "$before" = "$(full_target_checksum)" ]
-  run install_from_file --agent=all --dry-run
+  run bash "$WORK/package/install.sh" --no-githooks --agent=all --dry-run "$TARGET_DIR"
   [ "$status" -ne 0 ]
   [[ "$output" == *LOCAL_DIRECTIVES_CONFLICT* ]]
   [ "$before" = "$(full_target_checksum)" ]
@@ -446,7 +589,7 @@ full_target_checksum() {
 @test "directive known canonical predecessor upgrades all formats to changed package" {
   # Published v1.1.3, commit a59b27c0e84ec571d1197d814979130b924af2b0.
   # The predecessor must not depend on the checkout under test or Git history.
-  local predecessor="$REPO/tests/fixtures/directives/v1.1.3-AGENT.md"
+  local predecessor="$REPO/.agent-md/directive-bases/v1.1.3-AGENT.md"
   [ "$(sha256sum < "$predecessor" | cut -d ' ' -f 1)" = 7571322908f0a6ab36428824c6f33233dad5eb80712276ea5dd65ecd79ba935e ]
   package_copy "$WORK/package"
   chmod u+w "$WORK/package/AGENT.md"
@@ -455,11 +598,18 @@ full_target_checksum() {
   cp "$REPO/AGENT.md" "$WORK/package/AGENT.md"
   printf '\nNEW CANONICAL RULE FOR TEST\n' >> "$WORK/package/AGENT.md"
 
+  for path in $DIRECTIVE_PATHS; do
+    chmod 600 "$TARGET_DIR/$path"
+  done
+
   run bash "$WORK/package/install.sh" --no-githooks --agent=all "$TARGET_DIR"
   [ "$status" -eq 0 ]
   for path in AGENT.md AGENTS.md CLAUDE.md; do
     cmp -s "$TARGET_DIR/$path" "$WORK/package/AGENT.md"
     cmp -s "$TARGET_DIR/$path.bak" "$predecessor"
+  done
+  for path in $DIRECTIVE_PATHS; do
+    [ "$(stat -c '%a' "$TARGET_DIR/$path")" = 600 ]
   done
   for path in .cursor/rules/agent-md.mdc .windsurf/rules/agent-md.md; do
     tail -n +5 "$TARGET_DIR/$path" | cmp - "$WORK/package/AGENT.md"
@@ -469,4 +619,28 @@ full_target_checksum() {
   run bash "$WORK/package/install.sh" --no-githooks --agent=all "$TARGET_DIR"
   [ "$status" -eq 0 ]
   [ "$(plain_backup_count "$TARGET_DIR")" -eq 5 ]
+  for path in $DIRECTIVE_PATHS; do
+    [ "$(stat -c '%a' "$TARGET_DIR/$path")" = 600 ]
+  done
+}
+
+@test "directive merge preparation failures block before any target write" {
+  install_from_file --agent=all
+  changed_package "$WORK/package"
+  chmod u+w "$TARGET_DIR/AGENT.md"
+  printf '\nLOCAL RULE\n' >> "$TARGET_DIR/AGENT.md"
+  local real_git failing before
+  real_git=$(command -v git)
+  mkdir -p "$WORK/bin"
+  for failing in diff merge-file unreadable-base; do
+    printf '#!/bin/bash\nif [ "$1" = %s ]; then printf "partial\\n"; exit 128; fi\nexec %s "$@"\n' \
+      "$failing" "$real_git" > "$WORK/bin/git"
+    chmod +x "$WORK/bin/git"
+    [ "$failing" != unreadable-base ] || chmod 000 "$WORK/package/.agent-md/directive-bases/previous-AGENT.md"
+    before=$(full_target_checksum)
+    run env PATH="$WORK/bin:$PATH" bash "$WORK/package/install.sh" --no-githooks --agent=all "$TARGET_DIR"
+    [ "$status" -ne 0 ]
+    [[ "$output" == *LOCAL_DIRECTIVES_CONFLICT*AGENT.md*"merge preparation failed"* ]]
+    [ "$before" = "$(full_target_checksum)" ]
+  done
 }
