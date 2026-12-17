@@ -26,9 +26,11 @@
 #
 # Defaults (safe by design):
 #   --agent=all
-#   Unknown or customized directive files block installation before target writes.
-#     Canonical historical directives may be refreshed. Explicit replacement
-#     requires --directives=replace; backups remain an additional safeguard.
+#   Canonical historical directives are refreshed. Local additions to a published
+#     canonical body are merged into the update. Unknown directives, edited or
+#     removed canonical lines, and additions next to updated lines block
+#     installation before target writes. Explicit replacement requires
+#     --directives=replace; backups remain an additional safeguard.
 #     --no-overwrite keeps existing files and reports retained divergent directives.
 #   The source package is the directory of this script when it is run from a
 #     real file that carries the package markers; piped execution (curl|bash)
@@ -366,8 +368,8 @@ copy_file() {
 }
 
 copy_with_agent_body() {
-  # dst, label, header
-  local dst="$1" label="$2" header="$3" body="$SCRIPT_DIR/AGENT.md" staged mode_bits
+  # dst, label, format
+  local dst="$1" label="$2" format="$3" body="$SCRIPT_DIR/AGENT.md" staged
   skip_existing "$dst" && return 0
   if same_file "$body" "$dst"; then
     report_same_file "$label"
@@ -381,10 +383,17 @@ copy_with_agent_body() {
   # Compose into a temporary file first: a redirection straight onto $dst would
   # truncate it before AGENT.md is read if the two ever resolved to one file.
   staged=$(mktemp)
-  {
-    printf '%s\n\n' "$header"
-    cat "$body"
-  } > "$staged"
+  if ! compose_directive "$format" "$body" > "$staged"; then
+    rm -f "$staged"
+    echo "Error: cannot compose $label" >&2
+    exit 1
+  fi
+  install_staged_file "$staged" "$dst" "$label"
+}
+
+install_staged_file() {
+  # staged, dst, label. Moves the staged file into place.
+  local staged="$1" dst="$2" label="$3" mode_bits
   if [ -f "$dst" ] && cmp -s "$staged" "$dst"; then
     rm -f "$staged"
     echo "  · already current  $label"
@@ -691,6 +700,8 @@ install_hook_config() {
 # Exact historical bytes only. Provenance, a familiar title, or matching
 # aliases cannot establish that a user's directives are safe to replace.
 # Keep this catalog from published release bytes, separately for each format.
+# When a release changes AGENT.md, the previous body moves to
+# .agent-md/directive-bases/ so customized copies of it can still be merged.
 canonical_directive_digest() {
   local format="$1" digest="$2"
   case "$format" in
@@ -702,8 +713,10 @@ canonical_directive_digest() {
         d3e4206f0a4b6b038fd5f0fb84d8ad1a89780d0229ee12e7190d9950e8a87728) return 0 ;;
         # v1.0.1, v1.0.1-rc1, v1.0.2, v1.0.2-rc1
         fcb76e2cf412b20f1d34f3da9fb88eddf6460f50350a3abd9655e753ec5d920e) return 0 ;;
-        # v1.1.0, v1.1.0-rc1, v1.1.0-rc2, v1.1.1, v1.1.2
+        # v1.1.0, v1.1.0-rc1, v1.1.0-rc2, v1.1.1, v1.1.2, v1.1.3
         7571322908f0a6ab36428824c6f33233dad5eb80712276ea5dd65ecd79ba935e) return 0 ;;
+        # v1.1.4
+        8aad4cfd8563f124c1b570cfdff674c19cabde8b93b4ed34433aacd0a7d534fb) return 0 ;;
       esac
       ;;
     cursor)
@@ -714,8 +727,10 @@ canonical_directive_digest() {
         cd3fd4240c1a713a6c2ab8a2467bd3c8c7af140b9bc91b0c6bc87a92bb038959) return 0 ;;
         # v1.0.1, v1.0.1-rc1, v1.0.2, v1.0.2-rc1
         e202d9c53c01363de50f97e570bae2e13cd8de664325d0d7451973af0dea5431) return 0 ;;
-        # v1.1.0, v1.1.0-rc1, v1.1.0-rc2, v1.1.1, v1.1.2
+        # v1.1.0, v1.1.0-rc1, v1.1.0-rc2, v1.1.1, v1.1.2, v1.1.3
         879a0db29ac61af30300d66b1f7f3fdce9480bac75d99e355a2bb70644cd1095) return 0 ;;
+        # v1.1.4
+        d7351883870cdef5b82ac6ce369b0baf52e1c06a0d8d34edcab0a36996df0c28) return 0 ;;
       esac
       ;;
     windsurf)
@@ -726,12 +741,123 @@ canonical_directive_digest() {
         4d42e05da136e809ec5f2988fb90eb5dbe1c18714d8cb4661b34a0ef11a6c033) return 0 ;;
         # v1.0.1, v1.0.1-rc1, v1.0.2, v1.0.2-rc1
         81bc33237c41e553b8c2b57526feb85c26792ad680403d7546169f7783e8414d) return 0 ;;
-        # v1.1.0, v1.1.0-rc1, v1.1.0-rc2, v1.1.1, v1.1.2
+        # v1.1.0, v1.1.0-rc1, v1.1.0-rc2, v1.1.1, v1.1.2, v1.1.3
         a39d9ae6e07392ae723a90aa55b6b6d4d1742195e6031b9d149760e2ab966812) return 0 ;;
+        # v1.1.4
+        a86417a362d283aa1123000cc9ebed42a57225025a0e583d05736644ec26dc30) return 0 ;;
       esac
       ;;
   esac
   return 1
+}
+
+# Local additions to a published canonical body are carried into the update by
+# a three-way merge. A base qualifies only when the local file keeps every one
+# of its lines, in order; the closest qualifying body is the base and a tie is
+# ambiguous. Provenance plays no part. Results are prepared here, before any
+# target write, and installed by install_directive.
+DIRECTIVE_MERGE_DIR=""
+DIRECTIVE_MERGE_REASON=""
+DIRECTIVE_MERGED_PATHS=""
+
+compose_directive() {
+  # format, body. Fails when any part cannot be written.
+  case "$1" in
+    cursor) printf '%s\n\n' "$CURSOR_DIRECTIVE_HEADER" || return 1 ;;
+    windsurf) printf '%s\n\n' "$WINDSURF_DIRECTIVE_HEADER" || return 1 ;;
+  esac
+  cat "$2"
+}
+
+directive_merge_slot() {
+  # path. Where the prepared merge result for that path is kept.
+  printf '%s/%s\n' "$DIRECTIVE_MERGE_DIR" "$(printf '%s' "$1" | tr '/' '_')"
+}
+
+# Runs where errexit is suppressed, so every step checks its own status and
+# any unexpected failure rejects the merge instead of accepting partial output.
+merge_preparation_failed() {
+  DIRECTIVE_MERGE_REASON="merge preparation failed: $1"
+  return 1
+}
+
+directive_merge_prepare() {
+  # path, format, dst
+  local path="$1" format="$2" dst="$3" work body digest numstat added deleted rest
+  local best="" best_added="" tied=0 status
+  if ! command -v git >/dev/null 2>&1; then
+    DIRECTIVE_MERGE_REASON="local directives; git is required to merge them"
+    return 1
+  fi
+  if [ -z "$DIRECTIVE_MERGE_DIR" ]; then
+    if [ -z "$INSTALL_TMPDIR" ]; then
+      INSTALL_TMPDIR=$(mktemp -d) || { merge_preparation_failed "cannot create a temporary directory"; return 1; }
+    fi
+    DIRECTIVE_MERGE_DIR="$INSTALL_TMPDIR/directive-merge"
+  fi
+  if ! mkdir -p "$DIRECTIVE_MERGE_DIR" || ! work=$(mktemp -d "$DIRECTIVE_MERGE_DIR/work.XXXXXX"); then
+    merge_preparation_failed "cannot create a temporary directory"
+    return 1
+  fi
+  for body in "$SCRIPT_DIR/AGENT.md" "$SCRIPT_DIR/.agent-md/directive-bases/"*.md; do
+    [ -f "$body" ] || continue
+    compose_directive "$format" "$body" > "$work/candidate" \
+      || { merge_preparation_failed "cannot read ${body#"$SCRIPT_DIR"/}"; return 1; }
+    if [ "$body" != "$SCRIPT_DIR/AGENT.md" ]; then
+      digest=$(verification_receipt_sha256_stream < "$work/candidate") \
+        || { merge_preparation_failed "cannot hash ${body#"$SCRIPT_DIR"/}"; return 1; }
+      canonical_directive_digest "$format" "$digest" || continue
+    fi
+    status=0
+    numstat=$(git diff --no-index --numstat -- "$work/candidate" "$dst") || status=$?
+    if [ "$status" -eq 0 ] && [ -z "$numstat" ]; then
+      added=0 deleted=0
+    elif [ "$status" -eq 1 ] && [ "$(printf '%s\n' "$numstat" | wc -l)" -eq 1 ]; then
+      read -r added deleted rest <<< "$numstat" || { merge_preparation_failed "cannot read git diff output"; return 1; }
+      if ! [[ "$added" =~ ^[0-9]+$ && "$deleted" =~ ^[0-9]+$ ]]; then
+        merge_preparation_failed "unexpected git diff output"
+        return 1
+      fi
+    else
+      merge_preparation_failed "git diff exited $status"
+      return 1
+    fi
+    [ "$deleted" -eq 0 ] || continue
+    if [ -z "$best" ] || [ "$added" -lt "$best_added" ]; then
+      mv -f "$work/candidate" "$work/base" || { merge_preparation_failed "cannot stage the base"; return 1; }
+      best="$body" best_added="$added" tied=0
+    elif [ "$added" -eq "$best_added" ]; then
+      status=0
+      cmp -s "$work/candidate" "$work/base" || status=$?
+      case "$status" in
+        0) ;;
+        1) tied=1 ;;
+        *) merge_preparation_failed "cannot compare bases"; return 1 ;;
+      esac
+    fi
+  done
+  if [ -z "$best" ]; then
+    DIRECTIVE_MERGE_REASON="local or unrecognized directives; they do not keep a published canonical body intact"
+    return 1
+  fi
+  if [ "$tied" -eq 1 ]; then
+    DIRECTIVE_MERGE_REASON="local directives with an ambiguous canonical base"
+    return 1
+  fi
+  compose_directive "$format" "$SCRIPT_DIR/AGENT.md" > "$work/new" \
+    || { merge_preparation_failed "cannot read AGENT.md"; return 1; }
+  : > "$work/merged" || { merge_preparation_failed "cannot stage the merge result"; return 1; }
+  status=0
+  git merge-file -p -q "$dst" "$work/base" "$work/new" > "$work/merged" || status=$?
+  # git merge-file reports the number of conflicts, capped at 127; larger values are errors.
+  if [ "$status" -ge 1 ] && [ "$status" -le 127 ]; then
+    DIRECTIVE_MERGE_REASON="local additions overlap the update"
+    return 1
+  fi
+  [ "$status" -eq 0 ] || { merge_preparation_failed "git merge-file exited $status"; return 1; }
+  mv -f "$work/merged" "$(directive_merge_slot "$path")" \
+    || { merge_preparation_failed "cannot stage the merge result"; return 1; }
+  DIRECTIVE_MERGED_PATHS="$DIRECTIVE_MERGED_PATHS|$path|"
 }
 
 # All checks precede the first target write, including Git metadata.
@@ -774,7 +900,8 @@ directive_preflight() {
   if digest=$(verification_receipt_sha256_stream < "$dst") && canonical_directive_digest "$format" "$digest"; then
     return 0
   fi
-  printf '  LOCAL_DIRECTIVES_CONFLICT: %s (local or unrecognized directives)\n' "$path" >&2
+  directive_merge_prepare "$path" "$format" "$dst" && return 0
+  printf '  LOCAL_DIRECTIVES_CONFLICT: %s (%s)\n' "$path" "$DIRECTIVE_MERGE_REASON" >&2
   return 1
 }
 
@@ -798,24 +925,53 @@ fi
 if [ "$directive_conflicts" -ne 0 ]; then
   echo "UPDATE BLOCKED: LOCAL_DIRECTIVES_CONFLICT" >&2
   echo "No project files were changed. Existing instructions and installation are intact." >&2
-  echo "Review and preserve your local instructions before retrying. For regular files only," >&2
+  echo "Local additions to a published canonical body are merged automatically; the files" >&2
+  echo "above edit or remove canonical lines, or add lines where the update changes them." >&2
+  echo "Reconcile those local instructions before retrying. For regular files only," >&2
   echo "use --directives=replace if you explicitly intend to replace them with backups." >&2
   echo "Unsafe paths must be resolved separately; replacement does not override that check." >&2
   exit 1
 fi
 
+install_directive() {
+  # path, label, format
+  local path="$1" label="$2" format="$3" dst="$TARGET/$1" merged
+  case "$DIRECTIVE_MERGED_PATHS" in
+    *"|$path|"*)
+      # Preflight accepted this file only as a merge: never fall back to the canonical body.
+      merged=$(directive_merge_slot "$path")
+      if [ ! -f "$merged" ]; then
+        echo "Error: the prepared merge for $path is missing; $path was not changed" >&2
+        exit 1
+      fi
+      if [ "$DRY_RUN" -eq 1 ]; then
+        echo "  → would merge     $label (local additions kept)"
+        return 0
+      fi
+      install_staged_file "$merged" "$dst" "$label (local additions kept)"
+      return 0
+      ;;
+  esac
+  # An existing alias is replaced through a staged file so that its mode is kept.
+  if [ "$format" = plain ] && { [ ! -f "$dst" ] || [ -L "$dst" ]; }; then
+    copy_file "$SCRIPT_DIR/AGENT.md" "$dst" "$label"
+  else
+    copy_with_agent_body "$dst" "$label" "$format"
+  fi
+}
+
 # --- Master file ---
-copy_file "$SCRIPT_DIR/AGENT.md" "$TARGET/AGENT.md" "AGENT.md"
+install_directive AGENT.md "AGENT.md" plain
 
 # --- Agent-specific instruction files ---
 if echo " $AGENT_LIST " | grep -qE " (codex|cursor|windsurf) "; then
-  copy_file "$SCRIPT_DIR/AGENT.md" "$TARGET/AGENTS.md" "AGENTS.md        (Codex / Cursor / Windsurf)"
+  install_directive AGENTS.md "AGENTS.md        (Codex / Cursor / Windsurf)" plain
 fi
 
 for TOOL in $AGENT_LIST; do
   case "$TOOL" in
     claude)
-      copy_file "$SCRIPT_DIR/AGENT.md" "$TARGET/CLAUDE.md" "CLAUDE.md        (Claude Code)"
+      install_directive CLAUDE.md "CLAUDE.md        (Claude Code)" plain
       ;;
     codex)
       if [ "$DRY_RUN" -eq 0 ]; then
@@ -854,10 +1010,10 @@ for TOOL in $AGENT_LIST; do
       done
       ;;
     cursor)
-      copy_with_agent_body "$TARGET/.cursor/rules/agent-md.mdc" ".cursor/rules/agent-md.mdc (Cursor)" "$CURSOR_DIRECTIVE_HEADER"
+      install_directive .cursor/rules/agent-md.mdc ".cursor/rules/agent-md.mdc (Cursor)" cursor
       ;;
     windsurf)
-      copy_with_agent_body "$TARGET/.windsurf/rules/agent-md.md" ".windsurf/rules/agent-md.md (Windsurf)" "$WINDSURF_DIRECTIVE_HEADER"
+      install_directive .windsurf/rules/agent-md.md ".windsurf/rules/agent-md.md (Windsurf)" windsurf
       ;;
   esac
 done
