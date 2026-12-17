@@ -225,7 +225,7 @@ EOF
     "$BATS_TEST_DIRNAME/../README.md"
   grep -q 'Ernanidacosta/coding-agent-control/main/install.sh' \
     "$BATS_TEST_DIRNAME/../README.pt-BR.md"
-  grep -q 'Ernanidacosta/coding-agent-control/archive/main.tar.gz' \
+  grep -q 'Ernanidacosta/coding-agent-control/releases/latest' \
     "$BATS_TEST_DIRNAME/../install.sh"
   # The extracted package root is validated by its marker files rather than a
   # hardcoded archive directory name, so no fixed directory is asserted here.

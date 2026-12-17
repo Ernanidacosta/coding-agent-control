@@ -83,28 +83,32 @@ budgets are implementation-dependent; keep project additions short.
 
 ## Quickstart
 
-### Stable (recommended)
+### Install and update
 
-The command below targets v1.1.3; use it once that release is published.
-
-Install a release. The installer and the package both come from the same tag:
+The same command installs coding-agent-control and later updates it:
 
 ```bash
 # From inside your project directory
-curl -fsSL https://raw.githubusercontent.com/Ernanidacosta/coding-agent-control/refs/tags/v1.1.3/install.sh | bash -s -- --ref=v1.1.3
+curl -fsSL https://raw.githubusercontent.com/Ernanidacosta/coding-agent-control/main/install.sh | bash
 ```
 
-`--ref` takes a release tag or a full 40-character commit SHA. It always
-installs that GitHub archive and fails instead of falling back to another ref.
-Use a release tag for production and dogfooding baselines.
+It looks up the latest release and runs that release's own installer, so the
+installer and the package always come from the same tag and you never need to
+know the version. `.agent-md/install-provenance.json` records the installed
+tag. If the latest release cannot be found, nothing is installed and nothing
+falls back to `main`.
+
+To pin a version, add `-s -- --ref=<release tag or full commit SHA>` to the
+command. A pinned install still runs the bootstrap installer from `main`, which
+installs that ref's package itself. `--ref` always installs that GitHub archive
+and fails instead of falling back to another ref.
 
 ### Safe updates
 
-Use the installer from the **new release tag**, not an older installer with
-only a changed `--ref`. Starting with v1.1.3 (once published), the default
-installer checks the directive files it would write before modifying the
-project. It refreshes exact canonical directives from known releases and
-creates missing files. Starting with the release after v1.1.4, local
+The command above always runs the installer of the release it installs.
+Since v1.1.3, the installer checks the directive files it would write before
+modifying the project. It refreshes exact canonical directives from known
+releases and creates missing files. Since v1.1.5, local
 additions to a published canonical body, such as a project rules section, are
 merged into the update with Git's three-way merge, and the normal command
 completes without extra options. If a file contains unrecognized content,
@@ -126,14 +130,7 @@ upgrade (the explicit partial-install command still exits zero). The two
 options cannot be combined. A dry run uses the same
 preflight. Older installers do not gain this protection retroactively.
 
-### Development
-
-```bash
-# Tracks the moving main branch; not a stable baseline
-curl -fsSL https://raw.githubusercontent.com/Ernanidacosta/coding-agent-control/main/install.sh | bash
-```
-
-Both commands download coding-agent-control from its standalone GitHub
+The command downloads coding-agent-control from its standalone GitHub
 repository. It is not the upstream installation URL.
 
 The installer adds support for Claude Code, Codex, Cursor, and Windsurf by default.
@@ -737,7 +734,7 @@ The installer takes its package from exactly one source:
 | Local package | running `install.sh` from a package checkout | `package` |
 | Local archive | `CODING_AGENT_CONTROL_SOURCE_ARCHIVE=<file.tar.gz>` (works offline) | `archive-local` |
 | Custom URL | `CODING_AGENT_CONTROL_SOURCE_URL=<url>` | `url` |
-| Moving `main` | piped execution with none of the above | `development` |
+| Latest release | piped execution with none of the above; runs that release's installer with `--ref=<tag>` | `github-ref` |
 
 `--ref` fetches `archive/refs/tags/<tag>.tar.gz`, or `archive/<sha>.tar.gz`
 for a full SHA, even when the script runs from a local package. A tag is
@@ -759,8 +756,9 @@ A completed install records `.agent-md/install-provenance.json`:
 }
 ```
 
-- `ref` is the ref that was requested (`main` for `development`, `null` for a
-  local package or archive).
+- `ref` is the ref that was requested, or `null` for a local package or
+  archive. Earlier installers recorded `development` with `ref` `main` for an
+  install of the moving `main` branch.
 - `source_url` is recorded only when it plainly carries no credentials: a URL
   with userinfo, a query string or a fragment is stored as `null`.
 - `archive_commit` is the commit the archive declares about itself
@@ -769,7 +767,8 @@ A completed install records `.agent-md/install-provenance.json`:
 - There is no timestamp, so reinstalling the same ref leaves the file
   byte-identical. Self-install into the source package records nothing.
 
-To upgrade, rerun the installer with the new ref. It prints
+To upgrade, rerun the install command, which takes the latest release, or
+pass the new `--ref`. It prints
 `installed: github-ref v1.0.0-rc1 → target: github-ref v1.0.0-rc2` and keeps
 everything a reinstall already keeps: `memory/`, `agent-md.toml`,
 `.project-control.toml`, third-party hooks, and anything outside the installed
