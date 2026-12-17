@@ -130,28 +130,32 @@ suprimido. Detalhes em
 
 ## Início rápido
 
-### Estável (recomendado)
+### Instalar e atualizar
 
-O comando abaixo aponta para v1.1.3; use-o quando essa release for publicada.
-
-Instale uma release. O installer e o pacote vêm da mesma tag:
+O mesmo comando instala o coding-agent-control e depois o atualiza:
 
 ```bash
 # Dentro do diretório do seu projeto
-curl -fsSL https://raw.githubusercontent.com/Ernanidacosta/coding-agent-control/refs/tags/v1.1.3/install.sh | bash -s -- --ref=v1.1.3
+curl -fsSL https://raw.githubusercontent.com/Ernanidacosta/coding-agent-control/main/install.sh | bash
 ```
 
-`--ref` aceita uma tag de release ou um SHA de commit completo (40 caracteres).
-Ele sempre instala esse archive do GitHub e falha em vez de cair para outro ref.
-Use uma tag de release como baseline de produção e dogfooding.
+Ele descobre a última release e executa o instalador dessa própria release,
+então instalador e pacote vêm sempre da mesma tag e você não precisa saber a
+versão. `.agent-md/install-provenance.json` registra a tag instalada. Se a
+última release não puder ser encontrada, nada é instalado e nada cai para a
+`main`.
+
+Para fixar uma versão, acrescente `-s -- --ref=<tag de release ou SHA completo>`
+ao comando. A instalação fixada continua usando o instalador bootstrap da
+`main`, que instala ele mesmo o pacote desse ref. `--ref` sempre instala esse
+archive do GitHub e falha em vez de cair para outro ref.
 
 ### Atualização segura
 
-Use o instalador da **nova tag de release**, e não um instalador antigo
-mudando apenas o `--ref`. A partir da v1.1.3 (quando publicada), o instalador
-padrão verifica os arquivos de diretivas que pretende escrever antes de
-modificar o projeto. Atualiza diretivas canônicas reconhecidas de releases
-anteriores e cria arquivos ausentes. A partir da release seguinte à v1.1.4,
+O comando acima sempre executa o instalador da release que instala. Desde a
+v1.1.3, o instalador verifica os arquivos de diretivas que pretende escrever
+antes de modificar o projeto. Atualiza diretivas canônicas reconhecidas de releases
+anteriores e cria arquivos ausentes. Desde a v1.1.5,
 acréscimos locais a um corpo canônico publicado, como uma seção de regras do
 projeto, são mesclados à atualização pelo merge de três vias do Git, e o
 comando normal conclui sem opções extras. Conteúdo desconhecido, linhas
@@ -173,18 +177,12 @@ parcial explícito ainda retorna zero). As duas
 opções não podem ser combinadas. O dry-run usa a mesma verificação.
 Instaladores antigos não ganham essa proteção retroativamente.
 
-### Desenvolvimento
-
-```bash
-# Acompanha a branch móvel main; não é baseline estável
-curl -fsSL https://raw.githubusercontent.com/Ernanidacosta/coding-agent-control/main/install.sh | bash
-```
-
-Os dois comandos baixam coding-agent-control de seu repositório GitHub
+O comando baixa coding-agent-control de seu repositório GitHub
 standalone. Não é a URL de instalação do upstream.
 
 Uma instalação concluída grava `.agent-md/install-provenance.json` com `source`
-(`github-ref`, `package`, `archive-local`, `url` ou `development`), `ref`,
+(`github-ref`, `package`, `archive-local` ou `url`; instaladores anteriores
+podiam gravar `development`), `ref`,
 `source_url` sem credenciais e `archive_commit`, o commit que o próprio archive
 declara. Não há timestamp. `./.agent-md/bin/doctor.sh` mostra esses dados e o
 comando `install.sh --ref=...` que reproduz a instalação. Uma instalação antiga

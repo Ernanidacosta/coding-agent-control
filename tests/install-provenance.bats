@@ -8,6 +8,9 @@
 # logs every URL it was asked for, so a fallback to another ref is observable.
 
 GITHUB_ARCHIVE=https://github.com/Ernanidacosta/coding-agent-control/archive
+LATEST_RELEASE=https://github.com/Ernanidacosta/coding-agent-control/releases/latest
+RELEASE_TAG_PAGE=https://github.com/Ernanidacosta/coding-agent-control/releases/tag
+RAW_TAGS=https://raw.githubusercontent.com/Ernanidacosta/coding-agent-control/refs/tags
 PROVENANCE=.agent-md/install-provenance.json
 
 setup_file() {
@@ -52,10 +55,11 @@ setup() {
   mkdir -p "$WORK/bin" "$FAKE_CURL_ROUTES"
   cat > "$WORK/bin/curl" <<'EOF'
 #!/bin/bash
-out="" url=""
+out="" url="" format=""
 while [ $# -gt 0 ]; do
   case "$1" in
     -o) out="$2"; shift 2 ;;
+    -w) format="$2"; shift 2 ;;
     -*) shift ;;
     *) url="$1"; shift ;;
   esac
@@ -65,6 +69,11 @@ route="$FAKE_CURL_ROUTES/$(printf '%s' "$url" | sha256sum | cut -c1-32)"
 if [ ! -f "$route" ]; then
   echo "curl: (22) The requested URL returned error: 404" >&2
   exit 22
+fi
+if [ -n "$format" ]; then
+  # A redirect route holds the URL the request ends at (%{url_effective}).
+  cat "$route"
+  exit 0
 fi
 cp "$route" "$out"
 EOF
@@ -78,6 +87,16 @@ teardown() {
 
 serve() {
   cp "$2" "$FAKE_CURL_ROUTES/$(printf '%s' "$1" | sha256sum | cut -c1-32)"
+}
+
+redirect() {
+  printf '%s' "$2" > "$FAKE_CURL_ROUTES/$(printf '%s' "$1" | sha256sum | cut -c1-32)"
+}
+
+# The installer a release ships, marked so the test can see which one ran.
+serve_release_installer() {
+  sed "1a echo 'RELEASE INSTALLER $1'" "$REPO/install.sh" > "$WORK/release-install.sh"
+  serve "$RAW_TAGS/$1/install.sh" "$WORK/release-install.sh"
 }
 
 requested_urls() {
@@ -169,15 +188,46 @@ run_doctor() {
   [ ! -e "$TARGET_DIR/AGENT.md" ]
 }
 
-@test "without --ref a piped install keeps the documented moving main archive" {
-  serve "$GITHUB_ARCHIVE/main.tar.gz" "$FIXTURES/plain.tar.gz"
+@test "without --ref a piped install runs the latest release's own installer for its tag" {
+  redirect "$LATEST_RELEASE" "$RELEASE_TAG_PAGE/v1.0.0-rc2"
+  serve_release_installer v1.0.0-rc2
+  serve "$GITHUB_ARCHIVE/refs/tags/v1.0.0-rc2.tar.gz" "$FIXTURES/rc2.tar.gz"
   run install_from_stdin
   [ "$status" -eq 0 ] || { printf '%s\n' "$output" >&2; false; }
-  [ "$(requested_urls)" = "$GITHUB_ARCHIVE/main.tar.gz" ]
-  echo "$output" | grep -q "development main"
-  [ "$(provenance .source)" = development ]
-  [ "$(provenance .ref)" = main ]
-  [ "$(provenance .source_url)" = "$GITHUB_ARCHIVE/main.tar.gz" ]
+  echo "$output" | grep -q "Latest release: v1.0.0-rc2"
+  echo "$output" | grep -q "RELEASE INSTALLER v1.0.0-rc2"
+  [ "$(requested_urls)" = "$(printf '%s\n' "$LATEST_RELEASE" \
+    "$RAW_TAGS/v1.0.0-rc2/install.sh" "$GITHUB_ARCHIVE/refs/tags/v1.0.0-rc2.tar.gz")" ]
+  [ "$(provenance .source)" = github-ref ]
+  [ "$(provenance .ref)" = v1.0.0-rc2 ]
+  [ "$(provenance .archive_commit)" = "$(cat "$FIXTURES/rc2.commit")" ]
+}
+
+@test "a latest release that cannot be resolved installs nothing and never falls back to main" {
+  for page in "" "https://github.com/Ernanidacosta/coding-agent-control/releases" \
+      "$RELEASE_TAG_PAGE/v1..2" "$RELEASE_TAG_PAGE/-x" "$RELEASE_TAG_PAGE/a/b"; do
+    rm -f "$FAKE_CURL_ROUTES"/* "$FAKE_CURL_LOG"
+    [ -z "$page" ] || redirect "$LATEST_RELEASE" "$page"
+    run install_from_stdin
+    [ "$status" -ne 0 ] || { printf 'accepted latest page %q\n' "$page" >&2; false; }
+    echo "$output" | grep -q "cannot resolve the latest coding-agent-control release"
+    [ "$(requested_urls)" = "$LATEST_RELEASE" ]
+    [ ! -e "$TARGET_DIR/AGENT.md" ]
+  done
+}
+
+@test "the latest release installer decides the outcome, and a missing one installs nothing" {
+  redirect "$LATEST_RELEASE" "$RELEASE_TAG_PAGE/v1.0.0-rc2"
+  run install_from_stdin
+  [ "$status" -ne 0 ]
+  echo "$output" | grep -q "cannot download $RAW_TAGS/v1.0.0-rc2/install.sh"
+  [ ! -e "$TARGET_DIR/AGENT.md" ]
+
+  printf '#!/bin/bash\necho "release installer args: $*"\nexit 7\n' > "$WORK/failing-install.sh"
+  serve "$RAW_TAGS/v1.0.0-rc2/install.sh" "$WORK/failing-install.sh"
+  run install_from_stdin --dry-run
+  [ "$status" -eq 7 ]
+  echo "$output" | grep -Fq "release installer args: --no-githooks --dry-run $TARGET_DIR --ref=v1.0.0-rc2"
 }
 
 @test "a local source package installs without fetching and records package" {

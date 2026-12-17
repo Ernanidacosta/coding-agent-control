@@ -13,14 +13,15 @@
 #   ./install.sh --claude-settings=merge .          # default: idempotent hook merge
 #   ./install.sh --claude-settings=replace .        # back up + overwrite
 #   ./install.sh --codex-hooks=skip .               # leave an existing .codex/hooks.json unchanged
-#   ./install.sh --ref=v1.1.3 .                     # install that release tag (or full commit SHA)
+#   ./install.sh --ref=v1.1.5 .                     # install that release tag (or full commit SHA)
 #
-# Or via curl (from inside your project dir), pinned to a release:
-#   curl -fsSL https://raw.githubusercontent.com/Ernanidacosta/coding-agent-control/refs/tags/v1.1.3/install.sh | bash -s -- --ref=v1.1.3
+# Or via curl (from inside your project dir); the same command installs and updates:
+#   curl -fsSL https://raw.githubusercontent.com/Ernanidacosta/coding-agent-control/main/install.sh | bash
 #
-# --ref always fetches that GitHub archive, even when run from a local package,
-# and fails instead of falling back to another ref. Without --ref, piped
-# execution installs the moving main branch.
+# Without --ref, piped execution looks up the latest release and runs that
+# release's own installer with --ref=<its tag>, so installer and package always
+# come from one tag. --ref always fetches that GitHub archive, even when run
+# from a local package. Neither falls back to another ref on failure.
 #
 # Agents supported: claude, codex, cursor, windsurf, all (default)
 #
@@ -145,7 +146,7 @@ done
 #   archive-local  CODING_AGENT_CONTROL_SOURCE_ARCHIVE
 #   github-ref     --ref, a tag or full commit SHA archive on GitHub
 #   url            CODING_AGENT_CONTROL_SOURCE_URL
-#   development    the default archive of the moving main branch
+# With none of these, the latest release's own installer runs with --ref.
 GITHUB_ARCHIVE_BASE=https://github.com/Ernanidacosta/coding-agent-control/archive
 SOURCE_ARCHIVE_FILE="${CODING_AGENT_CONTROL_SOURCE_ARCHIVE:-}"
 if [ "$REF_GIVEN" -eq 1 ]; then
@@ -164,9 +165,8 @@ elif [ -n "${CODING_AGENT_CONTROL_SOURCE_URL:-}" ]; then
   INSTALL_SOURCE_KIND=url
   SOURCE_ARCHIVE_URL="$CODING_AGENT_CONTROL_SOURCE_URL"
 else
-  INSTALL_SOURCE_KIND=development
-  REF=main
-  SOURCE_ARCHIVE_URL=https://github.com/Ernanidacosta/coding-agent-control/archive/main.tar.gz
+  INSTALL_SOURCE_KIND=latest-release
+  SOURCE_ARCHIVE_URL=""
 fi
 ARCHIVE_COMMIT=""
 PACKAGE_MARKERS="install.sh AGENT.md .claude/hooks/_lib.sh .agent-md/bin/doctor.sh agent-md.toml.example"
@@ -239,6 +239,37 @@ fetch_source_package() {
   SCRIPT_DIR="$extracted"
 }
 
+LATEST_RELEASE_URL=https://github.com/Ernanidacosta/coding-agent-control/releases/latest
+RELEASE_INSTALLER_BASE=https://raw.githubusercontent.com/Ernanidacosta/coding-agent-control/refs/tags
+
+# GitHub redirects the latest-release page to that release's tag page, so the
+# tag is read from where the redirect ends, without the API or a token. The
+# release's own installer then does the whole install from its own tag.
+run_latest_release_installer() {
+  local page tag installer
+  command -v curl >/dev/null 2>&1 || { echo "Error: curl is required to find the latest release"; exit 1; }
+  echo "▸ Looking up the latest coding-agent-control release..."
+  page=$(curl -fsSL -o /dev/null -w '%{url_effective}' "$LATEST_RELEASE_URL") || page=""
+  tag="${page#https://github.com/Ernanidacosta/coding-agent-control/releases/tag/}"
+  case "$tag" in
+    "$page"|''|-*|.*|*.|*..*|*.lock|*[!A-Za-z0-9._-]*)
+      echo "Error: cannot resolve the latest coding-agent-control release from $LATEST_RELEASE_URL"
+      echo "  nothing was installed and no fallback is attempted; pin a release with --ref=<tag>"
+      exit 1 ;;
+  esac
+  echo "▸ Latest release: $tag"
+  INSTALL_TMPDIR=$(mktemp -d) || { echo "Error: cannot create a temporary directory for the installer"; exit 1; }
+  installer="$INSTALL_TMPDIR/install.sh"
+  if ! curl -fsSL "$RELEASE_INSTALLER_BASE/$tag/install.sh" -o "$installer"; then
+    echo "Error: cannot download $RELEASE_INSTALLER_BASE/$tag/install.sh"
+    echo "  nothing was installed and no fallback is attempted"
+    exit 1
+  fi
+  local status=0
+  bash "$installer" "$@" "--ref=$tag" || status=$?
+  exit "$status"
+}
+
 SCRIPT_DIR=""
 INSTALL_SOURCE_MODE="package"
 if [ "$REF_GIVEN" -eq 0 ] && [ -n "${BASH_SOURCE[0]:-}" ] && [ -f "${BASH_SOURCE[0]}" ]; then
@@ -259,6 +290,8 @@ if [ -n "$SCRIPT_DIR" ]; then
   INSTALL_SOURCE_KIND=package
   REF=""
   SOURCE_ARCHIVE_URL=""
+elif [ "$INSTALL_SOURCE_KIND" = latest-release ]; then
+  run_latest_release_installer "$@"
 else
   INSTALL_SOURCE_MODE="archive"
   fetch_source_package
@@ -297,7 +330,6 @@ echo "▸ Installing coding-agent-control directives → $TARGET"
 if [ "$INSTALL_SOURCE_MODE" = archive ]; then
   case "$INSTALL_SOURCE_KIND" in
     github-ref) echo "▸ Source: fetched package archive (github-ref $REF)" ;;
-    development) echo "▸ Source: fetched package archive (development main — a moving branch; pin a release with --ref)" ;;
     *) echo "▸ Source: fetched package archive ($INSTALL_SOURCE_KIND)" ;;
   esac
 else

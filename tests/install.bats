@@ -234,18 +234,16 @@ EOF
   [ ! -d "$TARGET_DIR/docs" ]
 }
 
-@test "README Quickstart names the current installer and its local path succeeds" {
-  # The recommended path is pinned: installer and package come from one tag.
-  stable_url='https://raw.githubusercontent.com/Ernanidacosta/coding-agent-control/refs/tags/v1.1.3/install.sh'
-  stable="curl -fsSL $stable_url | bash -s -- --ref=v1.1.3"
-  grep -Fq "$stable" "$BATS_TEST_DIRNAME/../README.md"
-  grep -Fq "$stable" "$BATS_TEST_DIRNAME/../README.pt-BR.md"
-  grep -Fq "$stable" "$BATS_TEST_DIRNAME/../install.sh"
-  # main stays documented, but only as the moving development path.
-  development_url='https://raw.githubusercontent.com/Ernanidacosta/coding-agent-control/main/install.sh'
-  grep -Fq "curl -fsSL $development_url | bash" "$BATS_TEST_DIRNAME/../README.md"
-  awk '/^## Quickstart/,/^## Basic Workflow/' "$BATS_TEST_DIRNAME/../README.md" \
-    | awk '/^### Stable/{s=NR} /^### Development/{d=NR} END{exit !(s && d && s < d)}'
+@test "README Quickstart names the one install and update command and its local path succeeds" {
+  # One fixed command installs and updates; it runs the latest release's own
+  # installer, so a consumer never needs to know the tag.
+  command='curl -fsSL https://raw.githubusercontent.com/Ernanidacosta/coding-agent-control/main/install.sh | bash'
+  grep -Fq "$command" "$BATS_TEST_DIRNAME/../README.md"
+  grep -Fq "$command" "$BATS_TEST_DIRNAME/../README.pt-BR.md"
+  grep -Fq "$command" "$BATS_TEST_DIRNAME/../install.sh"
+  # No version to keep current: neither README pins a release installer.
+  run grep -Eq 'refs/tags/v[0-9][^/]*/install[.]sh' "$BATS_TEST_DIRNAME/../README.md" "$BATS_TEST_DIRNAME/../README.pt-BR.md"
+  [ "$status" -eq 1 ]
 
   run bash "$BATS_TEST_DIRNAME/../install.sh" --dry-run --no-githooks --agent=all "$TARGET_DIR"
   [ "$status" -eq 0 ]
