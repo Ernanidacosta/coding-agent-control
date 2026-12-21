@@ -1243,10 +1243,10 @@ if [ -f "$SCRIPT_DIR/agent-md.toml.example" ]; then
   fi
 fi
 
-if [ "$DRY_RUN" -eq 1 ]; then
-  echo "  → project control  create .project-control.toml explicitly before completion"
-elif [ -f "$TARGET/.project-control.toml" ]; then
+if [ -f "$TARGET/.project-control.toml" ]; then
   echo "  · .project-control.toml already present — not touched"
+elif [ "$DRY_RUN" -eq 1 ]; then
+  echo "  → project control  create .project-control.toml explicitly before completion"
 else
   echo "  · project control not created automatically — declare Risk explicitly before completion"
 fi
