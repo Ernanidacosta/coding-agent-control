@@ -249,3 +249,17 @@ EOF
   [ "$status" -eq 0 ]
   [[ "$output" == *"Target agents: claude codex cursor windsurf"* ]]
 }
+
+@test "dry run reports an existing .project-control.toml as the real install does" {
+  printf 'schema = 1\nrisk = "low"\n' > "$TARGET_DIR/.project-control.toml"
+
+  run bash "$BATS_TEST_DIRNAME/../install.sh" --dry-run --no-githooks "$TARGET_DIR"
+  [ "$status" -eq 0 ]
+  [[ "$output" == *".project-control.toml already present — not touched"* ]]
+  [[ "$output" != *"create .project-control.toml explicitly"* ]]
+
+  rm "$TARGET_DIR/.project-control.toml"
+  run bash "$BATS_TEST_DIRNAME/../install.sh" --dry-run --no-githooks "$TARGET_DIR"
+  [ "$status" -eq 0 ]
+  [[ "$output" == *"create .project-control.toml explicitly before completion"* ]]
+}
